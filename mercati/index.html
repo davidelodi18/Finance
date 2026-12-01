@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.7.0">
+<meta name="app-version" content="1.8.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -167,7 +167,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1250,13 +1250,75 @@ function Holdings({ s, onOpen }) {
   );
 }
 
+/* ZOOM: pizzico a due dita (zoom + spostamento), rotellina e trascinamento col mouse, pulsanti */
+const ZMIN = 8;
+function clampWin(a, len, n) { len = clamp(len, Math.min(ZMIN, n - 1), n - 1); a = clamp(a, 0, n - 1 - len); return { a, b: a + len }; }
+function sliceView(d, win) {
+  if (!d || !win) return d;
+  const n = d.c.length, a = Math.max(0, Math.floor(win.a)), b = Math.min(n - 1, Math.ceil(win.b));
+  const out = { ...d, ov: (d.ov || []).map(o => ({ ...o, c: o.c.slice(a, b + 1) })), prev: a === 0 ? d.prev : null };
+  ['t', 'o', 'h', 'l', 'c', 'v'].forEach(k => { if (d[k]) out[k] = d[k].slice(a, b + 1); });
+  return out;
+}
+function ZoomBox({ n, win, setWin, children }) {
+  const ref = useRef(null); const st = useRef(null); const winRef = useRef(win); winRef.current = win;
+  useEffect(() => {
+    const el = ref.current; if (!el || n < ZMIN + 2) return;
+    const cur = () => winRef.current || { a: 0, b: n - 1 };
+    const ratio = x => { const r = el.getBoundingClientRect(); return clamp((x - r.left) / r.width, 0, 1); };
+    const ts = e => {
+      if (e.touches.length !== 2) return;
+      const [p, q] = e.touches; const w = cur(); const cx = (p.clientX + q.clientX) / 2;
+      st.current = { d0: Math.max(20, Math.abs(p.clientX - q.clientX)), w, anchor: w.a + ratio(cx) * (w.b - w.a) };
+    };
+    const tm = e => {
+      if (e.touches.length !== 2 || !st.current) return;
+      e.preventDefault();
+      const [p, q] = e.touches; const s0 = st.current; const d = Math.max(20, Math.abs(p.clientX - q.clientX));
+      const len = (s0.w.b - s0.w.a) * s0.d0 / d; const cx = (p.clientX + q.clientX) / 2;
+      const w = clampWin(s0.anchor - ratio(cx) * len, len, n);
+      setWin(w.b - w.a >= n - 1.5 ? null : w);
+    };
+    const te = e => { if (e.touches.length < 2) st.current = null; };
+    const wheel = e => {
+      e.preventDefault();
+      const w = cur(); const f = e.deltaY > 0 ? 1.18 : 1 / 1.18; const r = ratio(e.clientX);
+      const anchor = w.a + r * (w.b - w.a); const len = (w.b - w.a) * f;
+      const nw = clampWin(anchor - r * len, len, n); setWin(nw.b - nw.a >= n - 1.5 ? null : nw);
+    };
+    let drag = null;
+    const md = e => { if (winRef.current) drag = { x: e.clientX, w: winRef.current }; };
+    const mm = e => { if (!drag) return; const r = el.getBoundingClientRect(); const len = drag.w.b - drag.w.a; setWin(clampWin(drag.w.a - (e.clientX - drag.x) / r.width * len, len, n)); };
+    const mu = () => { drag = null; };
+    el.addEventListener('touchstart', ts, { passive: true }); el.addEventListener('touchmove', tm, { passive: false }); el.addEventListener('touchend', te);
+    el.addEventListener('wheel', wheel, { passive: false }); el.addEventListener('mousedown', md); window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu);
+    return () => { el.removeEventListener('touchstart', ts); el.removeEventListener('touchmove', tm); el.removeEventListener('touchend', te); el.removeEventListener('wheel', wheel); el.removeEventListener('mousedown', md); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); };
+  }, [n]);
+  const w = win || { a: 0, b: n - 1 }; const len = w.b - w.a;
+  const zin = () => { const nl = Math.max(ZMIN, len / 1.6); setWin(clampWin(w.b - nl, nl, n)); };
+  const zout = () => { const nl = len * 1.6; if (nl >= n - 1.5) setWin(null); else setWin(clampWin(w.b - nl, nl, n)); };
+  const pan = dir => { if (win) setWin(clampWin(w.a + dir * len * 0.35, len, n)); };
+  const btn = { padding: '4px 10px', fontSize: 13, minWidth: 34 };
+  return (
+    <div>
+      <div ref={ref} style={{ touchAction: 'pan-y', cursor: win ? 'grab' : 'default' }}>{children}</div>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
+        <button className="btn" style={btn} onClick={zin} aria-label="Ingrandisci">＋</button>
+        <button className="btn" style={btn} onClick={zout} disabled={!win} aria-label="Riduci">−</button>
+        {win && <><button className="btn" style={btn} onClick={() => pan(-1)} aria-label="Indietro">◀</button><button className="btn" style={btn} onClick={() => pan(1)} aria-label="Avanti">▶</button><button className="btn" style={btn} onClick={() => setWin(null)} aria-label="Vista intera">⟲</button></>}
+        <span className="muted" style={{ fontSize: 11, marginLeft: 'auto', textAlign: 'right' }}>{win ? `${Math.round(len) + 1} di ${n} barre` : 'Pizzica con due dita per lo zoom'}</span>
+      </div>
+    </div>
+  );
+}
+
 const RANGES = [['1G', '1d', '5m', true], ['5G', '5d', '15m', true], ['1M', '1mo', '1d'], ['6M', '6mo', '1d'], ['1A', '2y', '1d'], ['5A', '5y', '1wk'], ['Max', 'max', '1mo']];
 function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
   const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: HOLD_NAME[s] || s };
   const m = M[s] || { perf: {} };
   const [mode, setModeS] = useState(LS.get('mercati_chartmode', 'line'));
   const setMode = v => { setModeS(v); LS.set('mercati_chartmode', v); };
-  const [rg, setRg] = useState('1A'); const [data, setData] = useState(null); const [err, setErr] = useState(''); const [news, setNews] = useState(null);
+  const [rg, setRg] = useState('1A'); const [data, setData] = useState(null); const [win, setWin] = useState(null); const [err, setErr] = useState(''); const [news, setNews] = useState(null);
   useEffect(() => {
     const r = RANGES.find(x => x[0] === rg); setData(null); setErr('');
     loadChart(s, r[1], r[2]).then(d => {
@@ -1266,6 +1328,7 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
         ov = [{ c: s50.slice(k), color: '#f59e0b', label: 'Media 50 gg' }, { c: s200.slice(k), color: '#a78bfa', label: 'Media 200 gg' }];
         Object.keys(cl).forEach(key => { cl[key] = cl[key].slice(k); });
       }
+      setWin(null);
       setData({ ...cl, ov, prev: r[3] && rg === '1G' ? d.prev : null, meta: d.meta, intraday: !!r[3] });
     }).catch(e => setErr(e.message));
   }, [s, rg]);
@@ -1293,9 +1356,12 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
           <Seg opts={[['line', '〰'], ['candle', '🕯']]} val={mode} set={setMode} />
         </div>
         {err ? <div className="banner err">Grafico non disponibile: {err}</div> : !data ? <p className="muted" style={{ padding: 40, textAlign: 'center' }}>Caricamento grafico…</p> :
-          mode === 'candle'
-            ? <CandleChart d={data} overlays={data.ov} intraday={data.intraday} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />
-            : <LineChart t={data.t} c={data.c} overlays={data.ov} intraday={data.intraday} baseline={data.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
+          (() => { const dv = sliceView(data, win); return (
+            <ZoomBox n={data.c.length} win={win} setWin={setWin}>
+              {mode === 'candle'
+                ? <CandleChart d={dv} overlays={dv.ov} intraday={data.intraday} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />
+                : <LineChart t={dv.t} c={dv.c} overlays={dv.ov} intraday={data.intraday} baseline={dv.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
+            </ZoomBox>); })()}
         <div className="stats">
           {[['1 settimana', 'w'], ['1 mese', 'm'], ['3 mesi', 'm3'], ['6 mesi', 'm6'], ['Da inizio anno', 'ytd'], ['12 mesi', 'y']].map(([k, key]) => { const raw = it.y ? (m.diff ? m.diff[key] : null) : m.perf[key]; return [k, it.y ? fmtBp(raw != null ? raw * 100 : null) : fmtPct(raw), raw]; }).map(([k, v, raw]) => <div className="stat" key={k}><div className="k">{k}</div><div className={'v num ' + sgn(raw)}>{v}</div></div>)}
           <div className="stat"><div className="k">Trend</div><div className="v">{m.trend ? TREND_LABEL[m.trend] : '—'}</div></div>
