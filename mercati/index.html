@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.2.0">
+<meta name="app-version" content="1.3.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -145,7 +145,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -258,18 +258,23 @@ const fmtDate = d => d.toLocaleDateString('it-IT', { day: '2-digit', month: 'sho
 const DEFAULT_SETTINGS = { proxy: '', usePublic: true, interval: 60, auto: true };
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...LS.get('mercati_settings', {}) });
 const PUBLIC_PROXIES = [
+  { id: 'corsproxy', f: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) },
   { id: 'allorigins', f: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
   { id: 'codetabs', f: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
 ];
 const sparkSaved = LS.get('mercati_spark2', null);
 const NET = { lastSource: '', penalty: {}, consecFail: 0, log: [], sparkOk: 0, sparkFail: 0, spark: sparkSaved && Date.now() - sparkSaved.t < 864e5 ? sparkSaved.v : null };
 /* Worker: quello di Mercati se impostato, altrimenti quello già configurato in Listino (stesso sito) */
+/* il tuo Worker Cloudflare di Rassegna: serve già i grafici Yahoo ed è sullo stesso sito */
+const RASSEGNA_PROXY = 'https://rassegna-proxy.davide-lodi18.workers.dev/?url=';
 function workerBase() {
   const st = getSettings();
   if (st.proxy && st.proxy.trim()) return st.proxy.trim();
   const l = LS.get('listino.proxyCustom', '');
-  return typeof l === 'string' && /^https:\/\//.test(l.trim()) ? l.trim() : '';
+  if (typeof l === 'string' && /^https:\/\//.test(l.trim())) return l.trim();
+  return st.noRassegna ? '' : RASSEGNA_PROXY;
 }
+const workerName = () => { const st = getSettings(); return st.proxy && st.proxy.trim() ? 'Worker Mercati' : workerBase() === RASSEGNA_PROXY ? 'Worker Rassegna' : workerBase() ? 'Worker Listino' : ''; };
 const workerUrl = (b, u) => (/[?&]url=$/.test(b) ? b : b + (b.includes('?') ? '&' : '?') + 'url=') + encodeURIComponent(u);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -297,7 +302,7 @@ async function rawFetch(url, type, direct) {
   }
   let lastErr = new Error('Nessuna fonte configurata');
   for (const a of attempts) {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), a.id === 'Worker' ? 12000 : 9000);
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), a.id === 'Worker' ? 12000 : 8000);
     try {
       const r = await fetch(a.u, { signal: c.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -1139,12 +1144,12 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
         <div className="sh"><h2>Impostazioni</h2><button className="iconbtn close" onClick={onClose}>✕</button></div>
         <label className="lbl">URL del tuo Worker Cloudflare (proxy dati, gratuito)</label>
         <input placeholder="https://mercati-proxy.TUONOME.workers.dev" value={s.proxy} onChange={e => setS({ ...s, proxy: e.target.value })} />
-        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Va bene anche l'indirizzo del Worker di Listino (quello che finisce con ?url=). Senza Worker l'app usa proxy pubblici gratuiti (allorigins, codetabs, corsproxy), più lenti e a volte bloccati. Con il Worker i dati arrivano più veloci e affidabili, con cache di 30 secondi.</p>
+        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Se lasci vuoto, Mercati usa il Worker di Listino (se impostato) o quello di Rassegna. Senza Worker l'app usa proxy pubblici gratuiti (allorigins, codetabs, corsproxy), più lenti e a volte bloccati. Con il Worker i dati arrivano più veloci e affidabili, con cache di 30 secondi.</p>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={s.usePublic} onChange={e => setS({ ...s, usePublic: e.target.checked })} /> Usa i proxy pubblici come riserva</label>
         <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={doTest}>Prova connessione</button></div>
         {test && <p className="muted" style={{ fontSize: 12.5 }}>{test}</p>}
         <label className="lbl">Diagnostica</label>
-        <p className="muted" style={{ fontSize: 12, margin: '0 0 6px' }}>Fonte: {NET.lastSource || '—'}{workerBase() ? ' (Worker attivo' + (s.proxy ? '' : ', quello di Listino') + ')' : ' (nessun Worker)'} · gruppi ok {NET.sparkOk}, falliti {NET.sparkFail} · modalità {NET.spark === false ? 'un titolo alla volta' : 'a gruppi'}</p>
+        <p className="muted" style={{ fontSize: 12, margin: '0 0 6px' }}>Fonte: {NET.lastSource || '—'}{workerBase() ? ' (' + workerName() + ')' : ' (nessun Worker)'} · gruppi ok {NET.sparkOk}, falliti {NET.sparkFail} · modalità {NET.spark === false ? 'un titolo alla volta' : 'a gruppi'}</p>
         {NET.log.length ? <div style={{ fontSize: 11.5, background: 'var(--panel2)', borderRadius: 8, padding: '6px 8px', maxHeight: 160, overflow: 'auto' }}>{NET.log.map((l, i) => <div key={i} style={{ padding: '2px 0' }}><span className="muted">{l.t}</span> {l.what}: {l.msg}</div>)}</div> : <p className="muted" style={{ fontSize: 12 }}>Nessun errore registrato.</p>}
         <div className="btns" style={{ marginTop: 6 }}><button className="btn" onClick={() => copyText(JSON.stringify({ v: APP_VERSION, src: NET.lastSource, worker: !!workerBase(), sparkOk: NET.sparkOk, sparkFail: NET.sparkFail, spark: NET.spark, log: NET.log }, null, 1)).then(() => toast('Diagnostica copiata'))}>Copia diagnostica</button></div>
         <label className="lbl">Aggiornamento automatico prezzi</label>
@@ -1313,7 +1318,7 @@ function App() {
       <header className="top">
         <div className="hrow">
           <div className="brand">Mercati<span>.</span></div>
-          <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'Worker' && NET.lastSource !== 'diretto' ? ' · ' + NET.lastSource : ''}</span></div>
+          <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'diretto' ? ' · ' + (NET.lastSource === 'Worker' ? workerName().replace('Worker ', 'W. ') : NET.lastSource) : ''}</span></div>
           <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
           <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
         </div>
