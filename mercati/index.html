@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.5.0">
+<meta name="app-version" content="1.5.1">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -167,7 +167,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -348,23 +348,24 @@ async function rawFetch(url, type, direct) {
     PUBLIC_PROXIES.slice().sort((a, b) => ((NET.penalty[a.id] || 0) > now) - ((NET.penalty[b.id] || 0) > now) || (b.id === pref) - (a.id === pref))
       .forEach(p => attempts.push({ id: p.id, u: p.f(url) }));
   }
-  let lastErr = new Error('Nessuna fonte configurata');
+  const errs = [];
   for (const a of attempts) {
     const c = new AbortController(); const t = setTimeout(() => c.abort(), a.id === 'Worker' ? 12000 : 8000);
     try {
       const r = await fetch(a.u, { signal: c.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const txt = await r.text();
+      if (type === 'xml' && !/<(rss|feed|channel|item)[\s>]/i.test(txt)) { errs.push(a.id + ': non è un feed'); continue; }
       const out = type === 'json' ? JSON.parse(txt) : txt;
       delete NET.penalty[a.id]; NET.lastSource = a.id; NET.consecFail = 0;
       return out;
     } catch (e) {
-      lastErr = e.name === 'AbortError' ? new Error('timeout ' + a.id) : new Error(e.message + ' (' + a.id + ')');
+      errs.push(a.id + ': ' + (e.name === 'AbortError' ? 'timeout' : e.message));
       if (a.id !== 'Worker' && a.id !== 'diretto') NET.penalty[a.id] = Date.now() + 5 * 60000;
     } finally { clearTimeout(t); }
   }
   NET.consecFail++;
-  throw lastErr;
+  throw new Error(errs.join(' · ') || 'Nessuna fonte configurata');
 }
 const INFLIGHT = {};
 function fetchVia(url, { type = 'json', direct = false, prio = 1 } = {}) {
@@ -442,26 +443,43 @@ async function searchYahoo(q) {
 }
 
 /* ---- Notizie (RSS) ---- */
+const bingLink = l => { const m = /[?&]url=([^&]+)/.exec(l || ''); try { return m ? decodeURIComponent(m[1]) : l; } catch (e) { return l; } };
 function parseRSS(xml) {
   const d = new DOMParser().parseFromString(xml, 'text/xml');
   const tx = (el, tag) => { const n = el.getElementsByTagName(tag)[0]; return n ? n.textContent.trim() : ''; };
   return Array.from(d.getElementsByTagName('item')).map(it => {
-    let title = tx(it, 'title'); let source = tx(it, 'source');
+    let title = tx(it, 'title'); let source = tx(it, 'source') || tx(it, 'News:Source');
     if (!source && / - [^-]+$/.test(title)) { const p = title.lastIndexOf(' - '); source = title.slice(p + 3); title = title.slice(0, p); }
     else if (source && title.endsWith(' - ' + source)) title = title.slice(0, -(source.length + 3));
     const pd = tx(it, 'pubDate');
-    return { title, link: tx(it, 'link'), date: pd ? new Date(pd) : null, source };
+    const link = tx(it, 'link');
+    return { title, link: /bing\.com/.test(link) ? bingLink(link) : link, date: pd ? new Date(pd) : null, source };
   }).filter(x => x.title);
 }
+/* ogni feed ha una fonte di riserva: se Google News o Yahoo non rispondono, Bing News (come in Rassegna) */
+const GN = (q, en) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&` + (en ? 'hl=en-US&gl=US&ceid=US:en' : 'hl=it&gl=IT&ceid=IT:it');
+const BN = (q, en) => `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setmkt=${en ? 'en-US' : 'it-IT'}`;
+const YN = s => `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(s)}&region=US&lang=en-US`;
 const NEWS_FEEDS = [
-  { k: 'it', n: 'Mercati (IT)', u: 'https://news.google.com/rss/search?q=borsa+OR+mercati+finanziari+OR+spread+OR+Piazza+Affari+when:1d&hl=it&gl=IT&ceid=IT:it' },
-  { k: 'eco', n: 'Economia (IT)', u: 'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=it&gl=IT&ceid=IT:it' },
-  { k: 'bc', n: 'Banche centrali', u: 'https://news.google.com/rss/search?q=Fed+OR+BCE+OR+Lagarde+OR+Powell+tassi+when:2d&hl=it&gl=IT&ceid=IT:it' },
-  { k: 'us', n: 'Wall Street (EN)', u: 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI&region=US&lang=en-US' },
-  { k: 'world', n: 'Global markets (EN)', u: 'https://news.google.com/rss/search?q=stock+market+OR+bond+yields+OR+treasuries+when:1d&hl=en-US&gl=US&ceid=US:en' },
+  { k: 'it', n: 'Mercati (IT)', src: [GN('borsa OR "Piazza Affari" OR spread OR "mercati finanziari" when:1d'), BN('borsa Piazza Affari mercati')] },
+  { k: 'eco', n: 'Economia (IT)', src: ['https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=it&gl=IT&ceid=IT:it', BN('economia finanza')] },
+  { k: 'bc', n: 'Banche centrali', src: [GN('Fed OR BCE OR Lagarde OR Powell tassi when:2d'), BN('BCE Fed tassi interesse')] },
+  { k: 'us', n: 'Wall Street (EN)', src: [YN('^GSPC,^IXIC,^DJI'), BN('Wall Street stocks', true)] },
+  { k: 'world', n: 'Global markets (EN)', src: [GN('stock market OR bond yields OR treasuries when:1d', true), BN('global markets stocks bonds', true)] },
 ];
-async function loadNews(url) { return parseRSS(await fetchVia(url, { type: 'text', prio: 2 })); }
-const symbolNewsUrl = s => `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(s)}&region=US&lang=en-US`;
+async function loadNews(src) {
+  const errs = [];
+  for (const u of [].concat(src)) {
+    try {
+      const items = parseRSS(await fetchVia(u, { type: 'xml', prio: 2 }));
+      if (items.length) return items;
+      errs.push((/bing/.test(u) ? 'Bing' : /yahoo/.test(u) ? 'Yahoo' : 'Google') + ': nessun titolo');
+    } catch (e) { errs.push((/bing/.test(u) ? 'Bing' : /yahoo/.test(u) ? 'Yahoo' : 'Google') + ' → ' + e.message); }
+  }
+  netLog('notizie', errs.join(' | '));
+  throw new Error(errs.join(' | '));
+}
+const symbolNews = (s, name) => [YN(s), BN((name && name !== s ? name : s) + ' azioni OR stock', true)];
 
 /* ---- BCE: curva euro AAA e rendimenti decennali per Paese ---- */
 function parseCSV(text) {
@@ -1074,11 +1092,11 @@ function Watchlist({ M, wl, setWl, onOpen }) {
 }
 
 function Notizie({ wl }) {
-  const feeds = NEWS_FEEDS.concat(wl.length ? [{ k: 'wl', n: 'Watchlist', u: symbolNewsUrl(wl.slice(0, 12).map(x => x.s).join(',')) }] : []);
+  const feeds = NEWS_FEEDS.concat(wl.length ? [{ k: 'wl', n: 'Watchlist', src: [YN(wl.slice(0, 12).map(x => x.s).join(',')), BN(wl.slice(0, 4).map(x => '"' + x.n + '"').join(' OR '))] }] : []);
   const [k, setK] = useState('it'); const [items, setItems] = useState(null); const [err, setErr] = useState('');
   const load = useCallback(async () => {
     const f = feeds.find(x => x.k === k) || feeds[0]; setItems(null); setErr('');
-    try { const n = await loadNews(f.u); n.sort((a, b) => (b.date || 0) - (a.date || 0)); setItems(n.slice(0, 60)); } catch (e) { setErr('Notizie non raggiungibili: ' + e.message); setItems([]); }
+    try { const n = await loadNews(f.src); n.sort((a, b) => (b.date || 0) - (a.date || 0)); setItems(n.slice(0, 60)); } catch (e) { setErr('Notizie non raggiungibili: ' + e.message); setItems([]); }
   }, [k, wl.length]);
   useEffect(() => { load(); const t = setInterval(load, 600000); return () => clearInterval(t); }, [load]);
   return (
@@ -1115,7 +1133,7 @@ function Detail({ s, M, onClose, wl, setWl, toast }) {
       setData({ ...cl, ov, prev: r[3] && rg === '1G' ? d.prev : null, meta: d.meta, intraday: !!r[3] });
     }).catch(e => setErr(e.message));
   }, [s, rg]);
-  useEffect(() => { loadNews(symbolNewsUrl(s)).then(n => setNews(n.slice(0, 8))).catch(() => setNews([])); }, [s]);
+  useEffect(() => { loadNews(symbolNews(s, it.n)).then(n => setNews(n.slice(0, 8))).catch(() => setNews([])); }, [s]);
   const inWl = wl.find(x => x.s === s);
   const sig = tacticalSignal(m.price != null ? m : null);
   const meta = (data && data.meta) || {};
