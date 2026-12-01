@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.8.0">
+<meta name="app-version" content="1.9.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -150,6 +150,11 @@ table.t tr.click{cursor:pointer}
 @keyframes pulse{0%{background:rgba(45,212,191,.18)}100%{background:transparent}}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
+.fschart{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+.fshead{display:flex;flex-direction:column;gap:6px;margin-bottom:6px;position:relative;padding-right:44px}
+.fshead>.iconbtn{position:absolute;right:0;top:0}
+.fshead.land{flex-direction:row;align-items:center;gap:10px}
+.fshead.land>div:first-child{flex-shrink:0}
 .fontpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .fontpick button{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:9px 10px;text-align:left}
 .fontpick button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -167,7 +172,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -766,10 +771,10 @@ function Spark({ data, up, w = 70, h = 26 }) {
   return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"><polyline points={pts} fill="none" stroke={col} strokeWidth="1.5" strokeLinejoin="round" /></svg>;
 }
 
-function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline }) {
+function LineChart({ t, c, overlays = [], intraday, height = 240, width, yFmt, baseline }) {
   const [hover, setHover] = useState(null);
   const ref = useRef(null);
-  const W = 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
+  const W = width || 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
   if (!c || c.length < 2) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
   const all = c.concat(...overlays.map(o => o.c.filter(v => v != null)), baseline != null ? [baseline] : []);
   let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.06 || 1; mn -= pad; mx += pad;
@@ -805,12 +810,12 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline
   );
 }
 
-function CandleChart({ d, overlays = [], intraday, height = 290, yFmt }) {
+function CandleChart({ d, overlays = [], intraday, height = 290, width, yFmt }) {
   const [hover, setHover] = useState(null);
   const ref = useRef(null);
   const n = d && d.c ? d.c.length : 0;
   if (n < 2) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
-  const W = 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
+  const W = width || 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
   const hasVol = d.v.some(x => x > 0);
   const volH = hasVol ? 46 : 0, gap = hasVol ? 8 : 0;
   const priceBottom = H - pb - volH - gap;
@@ -1260,7 +1265,7 @@ function sliceView(d, win) {
   ['t', 'o', 'h', 'l', 'c', 'v'].forEach(k => { if (d[k]) out[k] = d[k].slice(a, b + 1); });
   return out;
 }
-function ZoomBox({ n, win, setWin, children }) {
+function ZoomBox({ n, win, setWin, children, onFull }) {
   const ref = useRef(null); const st = useRef(null); const winRef = useRef(win); winRef.current = win;
   useEffect(() => {
     const el = ref.current; if (!el || n < ZMIN + 2) return;
@@ -1307,7 +1312,39 @@ function ZoomBox({ n, win, setWin, children }) {
         <button className="btn" style={btn} onClick={zout} disabled={!win} aria-label="Riduci">−</button>
         {win && <><button className="btn" style={btn} onClick={() => pan(-1)} aria-label="Indietro">◀</button><button className="btn" style={btn} onClick={() => pan(1)} aria-label="Avanti">▶</button><button className="btn" style={btn} onClick={() => setWin(null)} aria-label="Vista intera">⟲</button></>}
         <span className="muted" style={{ fontSize: 11, marginLeft: 'auto', textAlign: 'right' }}>{win ? `${Math.round(len) + 1} di ${n} barre` : 'Pizzica con due dita per lo zoom'}</span>
+        {onFull && <button className="btn" style={btn} onClick={onFull} aria-label="Schermo intero">⛶</button>}
       </div>
+    </div>
+  );
+}
+
+/* Grafico a schermo intero: su iPhone una vista che copre tutto lo schermo (Safari non permette il fullscreen vero),
+   su computer/Android anche il fullscreen del browser. Si adatta alla rotazione. */
+function FullChart({ head, render, onClose }) {
+  const box = useRef(null); const root = useRef(null);
+  const [sz, setSz] = useState(null);
+  const [land, setLand] = useState(window.innerWidth > window.innerHeight);
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    const el = root.current;
+    if (el && el.requestFullscreen && !/iPhone|iPad|iPod/.test(navigator.userAgent)) { el.requestFullscreen().then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} }).catch(() => {}); }
+    const measure = () => { setLand(window.innerWidth > window.innerHeight); if (box.current) setSz({ w: box.current.clientWidth, h: box.current.clientHeight }); };
+    const ro = window.ResizeObserver ? new ResizeObserver(measure) : null; if (ro && box.current) ro.observe(box.current);
+    window.addEventListener('resize', measure); window.addEventListener('orientationchange', () => setTimeout(measure, 300));
+    const esc = e => { if (e.key === 'Escape') close(); };
+    const fsOut = () => { if (!document.fullscreenElement) onClose(); };
+    window.addEventListener('keydown', esc); document.addEventListener('fullscreenchange', fsOut);
+    setTimeout(measure, 50);
+    return () => { document.body.style.overflow = ''; ro && ro.disconnect(); window.removeEventListener('resize', measure); window.removeEventListener('keydown', esc); document.removeEventListener('fullscreenchange', fsOut); };
+  }, []);
+  const close = () => { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); onClose(); };
+  /* spazio sotto il grafico: pulsanti zoom + legenda */
+  const chartH = sz ? Math.max(160, sz.h - 62) : 0;
+  return (
+    <div ref={root} className="fschart">
+      <div className={'fshead' + (land ? ' land' : '')}>{head}<button className="iconbtn" style={{ flexShrink: 0 }} onClick={close} aria-label="Chiudi schermo intero">✕</button></div>
+      <div ref={box} style={{ flex: 1, minHeight: 0 }}>{sz && render(sz.w, chartH)}</div>
+      {!land && <div className="muted" style={{ fontSize: 11.5, textAlign: 'center', paddingTop: 4 }}>↻ Ruota il telefono in orizzontale per un grafico più largo</div>}
     </div>
   );
 }
@@ -1333,6 +1370,16 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
     }).catch(e => setErr(e.message));
   }, [s, rg]);
   useEffect(() => { loadNews(symbolNews(s, it.n)).then(n => setNews(n.slice(0, 8))).catch(() => setNews([])); }, [s]);
+  const [full, setFull] = useState(false);
+  const chartView = (w, h, onFull) => {
+    const dv = sliceView(data, win); const yf = it.y ? (v => fmt(v, 2) + '%') : undefined;
+    return (
+      <ZoomBox n={data.c.length} win={win} setWin={setWin} onFull={onFull}>
+        {mode === 'candle'
+          ? <CandleChart d={dv} overlays={dv.ov} intraday={data.intraday} yFmt={yf} width={w || undefined} height={h || undefined} />
+          : <LineChart t={dv.t} c={dv.c} overlays={dv.ov} intraday={data.intraday} baseline={dv.prev} yFmt={yf} width={w || undefined} height={h || undefined} />}
+      </ZoomBox>);
+  };
   const inWl = wl.find(x => x.s === s);
   const sig = tacticalSignal(m.price != null ? m : null);
   const meta = (data && data.meta) || {};
@@ -1356,12 +1403,12 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
           <Seg opts={[['line', '〰'], ['candle', '🕯']]} val={mode} set={setMode} />
         </div>
         {err ? <div className="banner err">Grafico non disponibile: {err}</div> : !data ? <p className="muted" style={{ padding: 40, textAlign: 'center' }}>Caricamento grafico…</p> :
-          (() => { const dv = sliceView(data, win); return (
-            <ZoomBox n={data.c.length} win={win} setWin={setWin}>
-              {mode === 'candle'
-                ? <CandleChart d={dv} overlays={dv.ov} intraday={data.intraday} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />
-                : <LineChart t={dv.t} c={dv.c} overlays={dv.ov} intraday={data.intraday} baseline={dv.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
-            </ZoomBox>); })()}
+          chartView(null, null, () => setFull(true))}
+        {full && <FullChart onClose={() => setFull(false)} head={
+          <>
+            <div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>{it.n}</b> <span className="num" style={{ fontWeight: 700 }}>{fmtPx(m.price, it)}</span> <b className={'num ' + sgn(m.chg)} style={{ fontSize: 13 }}>{it.y ? fmtBp(m.chg != null ? m.chg * 100 : null) : fmtPct(m.chgPct)}</b></div>
+            <div style={{ display: 'flex', gap: 6, minWidth: 0 }}><div style={{ minWidth: 0 }}><Seg opts={RANGES.map(r => [r[0], r[0]])} val={rg} set={setRg} /></div><Seg opts={[['line', '〰'], ['candle', '🕯']]} val={mode} set={setMode} /></div>
+          </>} render={(w, h) => err ? <div className="banner err">Grafico non disponibile: {err}</div> : !data ? <p className="muted" style={{ padding: 40, textAlign: 'center' }}>Caricamento grafico…</p> : chartView(w, h, null)} />}
         <div className="stats">
           {[['1 settimana', 'w'], ['1 mese', 'm'], ['3 mesi', 'm3'], ['6 mesi', 'm6'], ['Da inizio anno', 'ytd'], ['12 mesi', 'y']].map(([k, key]) => { const raw = it.y ? (m.diff ? m.diff[key] : null) : m.perf[key]; return [k, it.y ? fmtBp(raw != null ? raw * 100 : null) : fmtPct(raw), raw]; }).map(([k, v, raw]) => <div className="stat" key={k}><div className="k">{k}</div><div className={'v num ' + sgn(raw)}>{v}</div></div>)}
           <div className="stat"><div className="k">Trend</div><div className="v">{m.trend ? TREND_LABEL[m.trend] : '—'}</div></div>
