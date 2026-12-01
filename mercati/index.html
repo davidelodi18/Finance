@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.5.1">
+<meta name="app-version" content="1.7.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -142,7 +142,7 @@ table.t tr.click{cursor:pointer}
 .srch .res button{display:flex;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border);padding:9px 10px;gap:8px}
 .lbl{font-size:12px;color:var(--muted);margin:12px 0 5px;display:block}
 .chartbox{position:relative;margin-top:6px}
-.chartbox .tip{position:absolute;top:4px;left:6px;font-size:12px;background:var(--tip);border:1px solid var(--border);padding:3px 7px;border-radius:6px;pointer-events:none}
+.chartbox .tip{position:absolute;top:4px;left:6px;right:60px;font-size:11.5px;line-height:1.35;background:var(--tip);border:1px solid var(--border);padding:3px 7px;border-radius:6px;pointer-events:none}
 .legend{display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-top:4px}
 .legend span:before{content:"";display:inline-block;width:10px;height:2px;margin-right:4px;vertical-align:middle;background:currentColor}
 .big{font-size:26px;font-weight:800}
@@ -167,7 +167,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.5.1';
+const APP_VERSION = '1.7.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -383,7 +383,21 @@ function fetchVia(url, { type = 'json', direct = false, prio = 1 } = {}) {
 function fromChart(res) {
   const q = (res.indicators && res.indicators.quote && res.indicators.quote[0]) || {};
   const meta = res.meta || {};
-  return { t: res.timestamp || [], c: q.close || [], prev: meta.chartPreviousClose != null ? meta.chartPreviousClose : meta.previousClose, meta };
+  return { t: res.timestamp || [], c: q.close || [], o: q.open, h: q.high, l: q.low, v: q.volume, prev: meta.chartPreviousClose != null ? meta.chartPreviousClose : meta.previousClose, meta };
+}
+/* barre complete (apertura, massimo, minimo, chiusura, volume) senza i buchi */
+function cleanOHLC(d) {
+  const o = { t: [], o: [], h: [], l: [], c: [], v: [] };
+  const ok = x => x != null && isFinite(x);
+  (d.c || []).forEach((c, i) => {
+    if (!ok(c) || d.t[i] == null) return;
+    const op = d.o && ok(d.o[i]) ? d.o[i] : c;
+    o.t.push(d.t[i]); o.c.push(c); o.o.push(op);
+    o.h.push(d.h && ok(d.h[i]) ? Math.max(d.h[i], op, c) : Math.max(op, c));
+    o.l.push(d.l && ok(d.l[i]) ? Math.min(d.l[i], op, c) : Math.min(op, c));
+    o.v.push(d.v && ok(d.v[i]) ? d.v[i] : 0);
+  });
+  return o;
 }
 function parseSpark(j) {
   const out = {};
@@ -791,6 +805,56 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline
   );
 }
 
+function CandleChart({ d, overlays = [], intraday, height = 290, yFmt }) {
+  const [hover, setHover] = useState(null);
+  const ref = useRef(null);
+  const n = d && d.c ? d.c.length : 0;
+  if (n < 2) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
+  const W = 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
+  const hasVol = d.v.some(x => x > 0);
+  const volH = hasVol ? 46 : 0, gap = hasVol ? 8 : 0;
+  const priceBottom = H - pb - volH - gap;
+  const all = d.h.concat(d.l, ...overlays.map(o => o.c.filter(v => v != null)));
+  let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.05 || 1; mn -= pad; mx += pad;
+  const step = (W - pl - pr) / n, bw = Math.max(1, Math.min(14, step * 0.68));
+  const X = i => pl + step * (i + 0.5);
+  const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (priceBottom - pt);
+  const vMax = hasVol ? Math.max(...d.v) : 1;
+  const VY = v => H - pb - (v / vMax) * volH;
+  const yf = yFmt || (v => fmt(v, autoDec(v)));
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => mn + (mx - mn) * f);
+  const xl = i => { const dt = new Date(d.t[i] * 1000); return intraday ? dt.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : fmtDate(dt); };
+  const path = arr => { let s = '', on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } s += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1) + ' '; on = true; }); return s; };
+  const onMove = e => {
+    const r = ref.current.getBoundingClientRect();
+    const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W;
+    setHover(clamp(Math.floor((cx - pl) / step), 0, n - 1));
+  };
+  const xIdx = [0, Math.floor(n / 3), Math.floor(2 * n / 3), n - 1];
+  const hv = hover != null ? hover : null;
+  return (
+    <div className="chartbox">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchMove={onMove} onTouchStart={onMove} onMouseLeave={() => setHover(null)}>
+        {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={W - pr + 6} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{yf(v)}</text></g>)}
+        {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="var(--muted)" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
+        {hasVol && d.v.map((v, i) => <rect key={'v' + i} x={X(i) - bw / 2} y={VY(v)} width={bw} height={Math.max(0, H - pb - VY(v))} fill={d.c[i] >= d.o[i] ? 'var(--up)' : 'var(--down)'} opacity="0.28" />)}
+        {d.c.map((c, i) => {
+          const up = c >= d.o[i]; const col = up ? 'var(--up)' : 'var(--down)';
+          const y1 = Y(Math.max(c, d.o[i])), y2 = Y(Math.min(c, d.o[i]));
+          return <g key={i}>
+            <line x1={X(i)} x2={X(i)} y1={Y(d.h[i])} y2={Y(d.l[i])} stroke={col} strokeWidth={bw > 3 ? 1.2 : 1} />
+            {bw > 2.5 ? <rect x={X(i) - bw / 2} y={y1} width={bw} height={Math.max(1, y2 - y1)} fill={col} rx="0.6" /> : null}
+          </g>;
+        })}
+        {overlays.map((o, i) => <path key={i} d={path(o.c)} fill="none" stroke={o.color} strokeWidth="1.4" />)}
+        {hv != null && <line x1={X(hv)} x2={X(hv)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" />}
+      </svg>
+      {hv != null && <div className="tip num">{xl(hv)} · A {yf(d.o[hv])} · M {yf(d.h[hv])} · m {yf(d.l[hv])} · <b className={d.c[hv] >= d.o[hv] ? 'up' : 'down'}>C {yf(d.c[hv])}</b>{hasVol ? ' · Vol ' + fmt(d.v[hv], 0) : ''}</div>}
+      <div className="legend">{overlays.map((o, i) => <span key={i} style={{ color: o.color }}>{o.label}</span>)}{hasVol && <span style={{ color: 'var(--muted)' }}>Volumi</span>}</div>
+    </div>
+  );
+}
+
 function Gauge({ score, label }) {
   const W = 260, H = 192, cx = 130, cy = 126, R = 105;
   const arc = (a0, a1) => { const p = a => [cx + R * Math.cos(Math.PI * (1 - a)), cy - R * Math.sin(Math.PI * (1 - a))]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`; };
@@ -986,6 +1050,7 @@ function Settori({ M, onOpen }) {
               <div className="hn">{r.i.n}</div><div className="hv num">{fmtPct(val(r.m), 1)}</div>
             </button>))}
         </div>
+        <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Tocca un settore per vedere grafico e titoli principali.</p>
         {cyc != null && def != null && <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>Ciclici (media) <b className={sgn(cyc)}>{fmtPct(cyc, 1)}</b> · Difensivi (media) <b className={sgn(def)}>{fmtPct(def, 1)}</b> · Differenza <b className={sgn(cyc - def)}>{fmtPct(cyc - def, 1)}</b></p>}
       </div>
       <div className="grid g2">
@@ -1116,19 +1181,90 @@ function Notizie({ wl }) {
 /* =========================================================
    DETTAGLIO STRUMENTO
    ========================================================= */
+/* Principali titoli per settore (elenco indicativo dei pesi maggiori: la composizione cambia poco nel tempo) */
+const HOLDINGS = {
+  XLK: [['NVDA', 'Nvidia'], ['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['AVGO', 'Broadcom'], ['ORCL', 'Oracle'], ['PLTR', 'Palantir'], ['AMD', 'AMD'], ['CSCO', 'Cisco'], ['IBM', 'IBM'], ['CRM', 'Salesforce']],
+  XLF: [['BRK-B', 'Berkshire Hathaway'], ['JPM', 'JPMorgan'], ['V', 'Visa'], ['MA', 'Mastercard'], ['BAC', 'Bank of America'], ['WFC', 'Wells Fargo'], ['GS', 'Goldman Sachs'], ['MS', 'Morgan Stanley'], ['AXP', 'American Express'], ['C', 'Citigroup']],
+  XLV: [['LLY', 'Eli Lilly'], ['JNJ', 'Johnson & Johnson'], ['ABBV', 'AbbVie'], ['UNH', 'UnitedHealth'], ['MRK', 'Merck'], ['ABT', 'Abbott'], ['TMO', 'Thermo Fisher'], ['ISRG', 'Intuitive Surgical'], ['AMGN', 'Amgen'], ['BSX', 'Boston Scientific']],
+  XLE: [['XOM', 'Exxon Mobil'], ['CVX', 'Chevron'], ['COP', 'ConocoPhillips'], ['WMB', 'Williams'], ['EOG', 'EOG Resources'], ['KMI', 'Kinder Morgan'], ['SLB', 'Schlumberger'], ['PSX', 'Phillips 66'], ['MPC', 'Marathon Petroleum'], ['OKE', 'ONEOK']],
+  XLI: [['GE', 'GE Aerospace'], ['CAT', 'Caterpillar'], ['RTX', 'RTX'], ['UBER', 'Uber'], ['GEV', 'GE Vernova'], ['BA', 'Boeing'], ['UNP', 'Union Pacific'], ['HON', 'Honeywell'], ['ETN', 'Eaton'], ['DE', 'Deere']],
+  XLY: [['AMZN', 'Amazon'], ['TSLA', 'Tesla'], ['HD', 'Home Depot'], ['MCD', "McDonald's"], ['BKNG', 'Booking'], ['TJX', 'TJX'], ['LOW', "Lowe's"], ['SBUX', 'Starbucks'], ['ORLY', "O'Reilly"], ['NKE', 'Nike']],
+  XLP: [['WMT', 'Walmart'], ['COST', 'Costco'], ['PG', 'Procter & Gamble'], ['KO', 'Coca-Cola'], ['PM', 'Philip Morris'], ['PEP', 'PepsiCo'], ['MO', 'Altria'], ['MDLZ', 'Mondelez'], ['CL', 'Colgate-Palmolive'], ['MNST', 'Monster Beverage']],
+  XLU: [['NEE', 'NextEra Energy'], ['SO', 'Southern Co.'], ['CEG', 'Constellation Energy'], ['DUK', 'Duke Energy'], ['VST', 'Vistra'], ['AEP', 'American Electric Power'], ['SRE', 'Sempra'], ['D', 'Dominion'], ['EXC', 'Exelon'], ['XEL', 'Xcel Energy']],
+  XLB: [['LIN', 'Linde'], ['SHW', 'Sherwin-Williams'], ['ECL', 'Ecolab'], ['NEM', 'Newmont'], ['FCX', 'Freeport-McMoRan'], ['APD', 'Air Products'], ['CTVA', 'Corteva'], ['MLM', 'Martin Marietta'], ['VMC', 'Vulcan Materials'], ['NUE', 'Nucor']],
+  XLRE: [['PLD', 'Prologis'], ['WELL', 'Welltower'], ['AMT', 'American Tower'], ['EQIX', 'Equinix'], ['SPG', 'Simon Property'], ['O', 'Realty Income'], ['DLR', 'Digital Realty'], ['PSA', 'Public Storage'], ['CCI', 'Crown Castle'], ['CBRE', 'CBRE']],
+  XLC: [['META', 'Meta'], ['GOOGL', 'Alphabet'], ['NFLX', 'Netflix'], ['TMUS', 'T-Mobile US'], ['DIS', 'Disney'], ['T', 'AT&T'], ['VZ', 'Verizon'], ['CMCSA', 'Comcast'], ['EA', 'Electronic Arts'], ['TTWO', 'Take-Two']],
+  'EXV1.DE': [['HSBA.L', 'HSBC'], ['SAN.MC', 'Banco Santander'], ['UBSG.SW', 'UBS'], ['BNP.PA', 'BNP Paribas'], ['UCG.MI', 'UniCredit'], ['ISP.MI', 'Intesa Sanpaolo'], ['BBVA.MC', 'BBVA'], ['INGA.AS', 'ING'], ['BARC.L', 'Barclays'], ['LLOY.L', 'Lloyds']],
+  'EXH5.DE': [['ALV.DE', 'Allianz'], ['ZURN.SW', 'Zurich Insurance'], ['CS.PA', 'AXA'], ['MUV2.DE', 'Munich Re'], ['G.MI', 'Generali'], ['SREN.SW', 'Swiss Re'], ['AV.L', 'Aviva'], ['HNR1.DE', 'Hannover Re'], ['SAMPO.HE', 'Sampo'], ['LGEN.L', 'Legal & General']],
+  'EXH2.DE': [['LSEG.L', 'London Stock Exchange'], ['DB1.DE', 'Deutsche Börse'], ['INVE-B.ST', 'Investor AB'], ['III.L', '3i Group'], ['EQT.ST', 'EQT'], ['PGHN.SW', 'Partners Group'], ['EXO.AS', 'Exor'], ['AMUN.PA', 'Amundi']],
+  'EXV3.DE': [['ASML.AS', 'ASML'], ['SAP.DE', 'SAP'], ['IFX.DE', 'Infineon'], ['ADYEN.AS', 'Adyen'], ['CAP.PA', 'Capgemini'], ['STMMI.MI', 'STMicroelectronics'], ['NOKIA.HE', 'Nokia'], ['ERIC-B.ST', 'Ericsson'], ['ASM.AS', 'ASM International'], ['DSY.PA', 'Dassault Systèmes']],
+  'EXV4.DE': [['AZN.L', 'AstraZeneca'], ['NOVN.SW', 'Novartis'], ['ROG.SW', 'Roche'], ['NOVO-B.CO', 'Novo Nordisk'], ['SAN.PA', 'Sanofi'], ['GSK.L', 'GSK'], ['LONN.SW', 'Lonza'], ['ARGX.BR', 'argenx'], ['BAYN.DE', 'Bayer'], ['SHL.DE', 'Siemens Healthineers']],
+  'EXH1.DE': [['SHEL.L', 'Shell'], ['TTE.PA', 'TotalEnergies'], ['BP.L', 'BP'], ['ENI.MI', 'Eni'], ['EQNR.OL', 'Equinor'], ['REP.MC', 'Repsol'], ['GALP.LS', 'Galp'], ['AKRBP.OL', 'Aker BP']],
+  'EXH9.DE': [['IBE.MC', 'Iberdrola'], ['ENEL.MI', 'Enel'], ['ENGI.PA', 'Engie'], ['NG.L', 'National Grid'], ['EOAN.DE', 'E.ON'], ['RWE.DE', 'RWE'], ['SSE.L', 'SSE'], ['SRG.MI', 'Snam'], ['TRN.MI', 'Terna'], ['EDP.LS', 'EDP']],
+  'EXV5.DE': [['RACE.MI', 'Ferrari'], ['MBG.DE', 'Mercedes-Benz'], ['BMW.DE', 'BMW'], ['VOW3.DE', 'Volkswagen'], ['STLAM.MI', 'Stellantis'], ['ML.PA', 'Michelin'], ['P911.DE', 'Porsche'], ['CON.DE', 'Continental'], ['RNO.PA', 'Renault']],
+  'EXH4.DE': [['SIE.DE', 'Siemens'], ['SU.PA', 'Schneider Electric'], ['AIR.PA', 'Airbus'], ['SAF.PA', 'Safran'], ['RHM.DE', 'Rheinmetall'], ['ABBN.SW', 'ABB'], ['RR.L', 'Rolls-Royce'], ['BA.L', 'BAE Systems'], ['LDO.MI', 'Leonardo'], ['VOLV-B.ST', 'Volvo']],
+  'EXV6.DE': [['RIO.L', 'Rio Tinto'], ['GLEN.L', 'Glencore'], ['AAL.L', 'Anglo American'], ['ANTO.L', 'Antofagasta'], ['BOL.ST', 'Boliden'], ['MT.AS', 'ArcelorMittal'], ['UPM.HE', 'UPM'], ['SCA-B.ST', 'SCA']],
+  'EXV7.DE': [['AI.PA', 'Air Liquide'], ['BAS.DE', 'BASF'], ['SIKA.SW', 'Sika'], ['GIVN.SW', 'Givaudan'], ['DSFIR.AS', 'DSM-Firmenich'], ['AKZA.AS', 'Akzo Nobel'], ['SY1.DE', 'Symrise'], ['NSIS-B.CO', 'Novonesis'], ['EVK.DE', 'Evonik']],
+  'EXV8.DE': [['SGO.PA', 'Saint-Gobain'], ['DG.PA', 'Vinci'], ['HOLN.SW', 'Holcim'], ['FER.MC', 'Ferrovial'], ['HEI.DE', 'Heidelberg Materials'], ['ACS.MC', 'ACS'], ['KNEBV.HE', 'Kone'], ['GEBN.SW', 'Geberit']],
+  'EXH3.DE': [['NESN.SW', 'Nestlé'], ['ABI.BR', 'AB InBev'], ['DGE.L', 'Diageo'], ['BN.PA', 'Danone'], ['HEIA.AS', 'Heineken'], ['RI.PA', 'Pernod Ricard'], ['CARL-B.CO', 'Carlsberg'], ['LISN.SW', 'Lindt'], ['CPR.MI', 'Campari']],
+  'EXH7.DE': [['MC.PA', 'LVMH'], ['OR.PA', "L'Oréal"], ['RMS.PA', 'Hermès'], ['ULVR.L', 'Unilever'], ['CFR.SW', 'Richemont'], ['EL.PA', 'EssilorLuxottica'], ['KER.PA', 'Kering'], ['ADS.DE', 'Adidas'], ['BEI.DE', 'Beiersdorf'], ['MONC.MI', 'Moncler']],
+  'EXH8.DE': [['ITX.MC', 'Inditex'], ['PRX.AS', 'Prosus'], ['TSCO.L', 'Tesco'], ['AD.AS', 'Ahold Delhaize'], ['ZAL.DE', 'Zalando'], ['HM-B.ST', 'H&M'], ['NXT.L', 'Next'], ['CA.PA', 'Carrefour']],
+  'EXV2.DE': [['DTE.DE', 'Deutsche Telekom'], ['ORA.PA', 'Orange'], ['TEF.MC', 'Telefónica'], ['VOD.L', 'Vodafone'], ['SCMN.SW', 'Swisscom'], ['KPN.AS', 'KPN'], ['TELIA.ST', 'Telia'], ['CLNX.MC', 'Cellnex'], ['BT-A.L', 'BT Group'], ['TIT.MI', 'Telecom Italia']],
+  'EXV9.DE': [['CPG.L', 'Compass Group'], ['AMS.MC', 'Amadeus'], ['IHG.L', 'InterContinental'], ['EVO.ST', 'Evolution'], ['AC.PA', 'Accor'], ['RYA.IR', 'Ryanair'], ['LHA.DE', 'Lufthansa'], ['ENT.L', 'Entain'], ['WTB.L', 'Whitbread']],
+  'EXH6.DE': [['REL.L', 'RELX'], ['WKL.AS', 'Wolters Kluwer'], ['UMG.AS', 'Universal Music'], ['PUB.PA', 'Publicis'], ['INF.L', 'Informa'], ['VIV.PA', 'Vivendi'], ['ITV.L', 'ITV'], ['MFEB.MI', 'MFE-MediaForEurope']],
+  'EXI5.DE': [['VNA.DE', 'Vonovia'], ['SGRO.L', 'Segro'], ['URW.PA', 'Unibail-Rodamco'], ['LAND.L', 'Land Securities'], ['PSPN.SW', 'PSP Swiss Property'], ['CAST.ST', 'Castellum'], ['LEG.DE', 'LEG Immobilien'], ['BLND.L', 'British Land'], ['GFC.PA', 'Gecina']],
+};
+const HOLD_NAME = {}; Object.values(HOLDINGS).forEach(a => a.forEach(([s, n]) => { HOLD_NAME[s] = n; }));
+
+function Holdings({ s, onOpen }) {
+  const list = HOLDINGS[s];
+  const [data, setData] = useState({});
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!list) return;
+    setData({}); setLoading(true);
+    loadCharts(list.map(x => x[0]), '3mo', '1d', r => setData(p => ({ ...p, ...r })), 0.5).finally(() => setLoading(false));
+  }, [s]);
+  if (!list) return null;
+  const rows = list.map(([sym, n]) => ({ sym, n, m: data[sym] ? computeMetrics(sym, null, data[sym]) : null }));
+  const ok = rows.filter(r => r.m && r.m.chgPct != null);
+  const best = ok.slice().sort((a, b) => b.m.chgPct - a.m.chgPct);
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>Principali titoli del settore <span className="r muted" style={{ fontSize: 11 }}>{loading ? `carico ${Object.keys(data).length}/${list.length}…` : 'tocca per la scheda'}</span></h3>
+      {best.length > 2 && <p className="muted" style={{ fontSize: 12.5, margin: '0 0 8px' }}>Oggi in testa <b className={sgn(best[0].m.chgPct)}>{best[0].n} {fmtPct(best[0].m.chgPct, 1)}</b>, in coda <b className={sgn(best[best.length - 1].m.chgPct)}>{best[best.length - 1].n} {fmtPct(best[best.length - 1].m.chgPct, 1)}</b> · {ok.filter(r => r.m.chgPct > 0).length} su {ok.length} in rialzo</p>}
+      <div className="tbl-wrap"><table className="t">
+        <thead><tr><th>Titolo</th><th>Ultimo</th><th>Oggi</th><th>1M</th><th>3M</th></tr></thead>
+        <tbody>{rows.map(r => (
+          <tr key={r.sym} className="click" onClick={() => onOpen(r.sym)}>
+            <td><div style={{ fontWeight: 600 }}>{r.n}</div><div className="muted" style={{ fontSize: 11 }}>{r.sym}</div></td>
+            <td>{r.m ? fmtPx(r.m.price) : '…'}</td>
+            <td className={sgn(r.m && r.m.chgPct)}>{r.m ? fmtPct(r.m.chgPct, 1) : ''}</td>
+            <td className={sgn(r.m && r.m.perf.m)}>{r.m ? fmtPct(r.m.perf.m, 1) : ''}</td>
+            <td className={sgn(r.m && r.m.perf.y)}>{r.m ? fmtPct(r.m.perf.y, 1) : ''}</td>
+          </tr>))}
+        </tbody>
+      </table></div>
+      <p className="muted" style={{ fontSize: 11, marginBottom: 0 }}>Elenco indicativo dei titoli con il peso maggiore nell'ETF di settore.</p>
+    </div>
+  );
+}
+
 const RANGES = [['1G', '1d', '5m', true], ['5G', '5d', '15m', true], ['1M', '1mo', '1d'], ['6M', '6mo', '1d'], ['1A', '2y', '1d'], ['5A', '5y', '1wk'], ['Max', 'max', '1mo']];
-function Detail({ s, M, onClose, wl, setWl, toast }) {
-  const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: s };
+function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
+  const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: HOLD_NAME[s] || s };
   const m = M[s] || { perf: {} };
+  const [mode, setModeS] = useState(LS.get('mercati_chartmode', 'line'));
+  const setMode = v => { setModeS(v); LS.set('mercati_chartmode', v); };
   const [rg, setRg] = useState('1A'); const [data, setData] = useState(null); const [err, setErr] = useState(''); const [news, setNews] = useState(null);
   useEffect(() => {
     const r = RANGES.find(x => x[0] === rg); setData(null); setErr('');
     loadChart(s, r[1], r[2]).then(d => {
-      let cl = clean(d.t, d.c); let ov = [];
+      let cl = cleanOHLC(d); let ov = [];
       if (rg === '1A') {
         const s50 = smaSeries(cl.c, 50), s200 = smaSeries(cl.c, 200); const k = Math.max(0, cl.c.length - 252);
         ov = [{ c: s50.slice(k), color: '#f59e0b', label: 'Media 50 gg' }, { c: s200.slice(k), color: '#a78bfa', label: 'Media 200 gg' }];
-        cl = { t: cl.t.slice(k), c: cl.c.slice(k) };
+        Object.keys(cl).forEach(key => { cl[key] = cl[key].slice(k); });
       }
       setData({ ...cl, ov, prev: r[3] && rg === '1G' ? d.prev : null, meta: d.meta, intraday: !!r[3] });
     }).catch(e => setErr(e.message));
@@ -1152,9 +1288,14 @@ function Detail({ s, M, onClose, wl, setWl, toast }) {
           </div>
           <button className="iconbtn close" onClick={onClose}>✕</button>
         </div>
-        <Seg opts={RANGES.map(r => [r[0], r[0]])} val={rg} set={setRg} />
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 0 }}><Seg opts={RANGES.map(r => [r[0], r[0]])} val={rg} set={setRg} /></div>
+          <Seg opts={[['line', '〰'], ['candle', '🕯']]} val={mode} set={setMode} />
+        </div>
         {err ? <div className="banner err">Grafico non disponibile: {err}</div> : !data ? <p className="muted" style={{ padding: 40, textAlign: 'center' }}>Caricamento grafico…</p> :
-          <LineChart t={data.t} c={data.c} overlays={data.ov} intraday={data.intraday} baseline={data.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
+          mode === 'candle'
+            ? <CandleChart d={data} overlays={data.ov} intraday={data.intraday} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />
+            : <LineChart t={data.t} c={data.c} overlays={data.ov} intraday={data.intraday} baseline={data.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
         <div className="stats">
           {[['1 settimana', 'w'], ['1 mese', 'm'], ['3 mesi', 'm3'], ['6 mesi', 'm6'], ['Da inizio anno', 'ytd'], ['12 mesi', 'y']].map(([k, key]) => { const raw = it.y ? (m.diff ? m.diff[key] : null) : m.perf[key]; return [k, it.y ? fmtBp(raw != null ? raw * 100 : null) : fmtPct(raw), raw]; }).map(([k, v, raw]) => <div className="stat" key={k}><div className="k">{k}</div><div className={'v num ' + sgn(raw)}>{v}</div></div>)}
           <div className="stat"><div className="k">Trend</div><div className="v">{m.trend ? TREND_LABEL[m.trend] : '—'}</div></div>
@@ -1171,6 +1312,7 @@ function Detail({ s, M, onClose, wl, setWl, toast }) {
           <button className="btn" onClick={copy}>Copia per Claude</button>
           <a className="btn" href={`https://finance.yahoo.com/quote/${encodeURIComponent(s)}`} target="_blank" rel="noopener noreferrer">Yahoo Finance ↗</a>
         </div>
+        <Holdings s={s} onOpen={onOpen} />
         <div className="card" style={{ marginTop: 14 }}>
           <h3>Notizie</h3>
           <div className="news">{news == null ? <p className="muted">Caricamento…</p> : news.length ? news.map((n, i) => <a key={i} href={n.link} target="_blank" rel="noopener noreferrer"><div>{n.title}</div><div className="meta">{n.source || 'Yahoo Finance'}{n.date && !isNaN(n.date) ? ' · ' + fmtDate(n.date) : ''}</div></a>) : <p className="muted">Nessuna notizia trovata.</p>}</div>
@@ -1427,7 +1569,7 @@ function App() {
 
       <div className="foot">Dati: Yahoo Finance e Banca Centrale Europea · alcune borse con ritardo fino a 15–20 min · storici aggiornati {timeAgo(ts.d)}<br />Segnali quantitativi automatici a scopo informativo, non costituiscono consulenza finanziaria · v{APP_VERSION}</div>
 
-      {detail && <Detail s={detail} M={M} onClose={() => setDetail(null)} wl={wl} setWl={setWl} toast={toast} />}
+      {detail && <Detail key={detail} s={detail} M={M} onClose={() => setDetail(null)} wl={wl} setWl={setWl} toast={toast} onOpen={setDetail} />}
       {showSet && <Settings settings={settings} setSettings={setSettings} onClose={() => setShowSet(false)} toast={toast} onReload={() => refresh(true)} />}
       {update && <UpdateModal v={update} onLater={() => { LS.set('mercati_skipver', update); setUpdate(null); }} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
