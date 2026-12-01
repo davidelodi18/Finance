@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.0">
+<meta name="app-version" content="1.1.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -145,7 +145,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -224,6 +224,8 @@ const ALLOCATION = [
   { n: 'Oro', s: 'GC=F' }, { n: 'Petrolio (Brent)', s: 'BZ=F' }, { n: 'Dollaro (DXY)', s: 'DX-Y.NYB' }, { n: 'Bitcoin', s: 'BTC-USD' },
 ];
 const OVERVIEW_TILES = ['^GSPC', '^NDX', '^STOXX50E', 'FTSEMIB.MI', '^GDAXI', '^N225', '^VIX', '^TNX', 'EURUSD=X', 'GC=F', 'BZ=F', 'BTC-USD'];
+/* caricati per primi: riquadri, indicatore di regime, asset allocation */
+const PRIORITY = Array.from(new Set([...OVERVIEW_TILES, '^VIX3M', '^IRX', '^TYX', 'SPY', 'RSP', 'IWM', 'HYG', 'IEF', 'HG=F', 'DX-Y.NYB', ...ALLOCATION.map(a => a.s)]));
 
 /* =========================================================
    UTILITÀ
@@ -256,40 +258,70 @@ const fmtDate = d => d.toLocaleDateString('it-IT', { day: '2-digit', month: 'sho
 const DEFAULT_SETTINGS = { proxy: '', usePublic: true, interval: 60, auto: true };
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...LS.get('mercati_settings', {}) });
 const PUBLIC_PROXIES = [
-  { n: 'allorigins', f: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
-  { n: 'codetabs', f: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
-  { n: 'corsproxy', f: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) },
+  { id: 'allorigins', f: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { id: 'codetabs', f: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
 ];
-const NET = { preferred: null, lastSource: '', ok: 0, fail: 0 };
-async function tFetch(url, ms = 13000) {
-  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-  try { return await fetch(url, { signal: c.signal }); } finally { clearTimeout(t); }
-}
-async function fetchVia(url, { type = 'json', direct = false } = {}) {
+const NET = { lastSource: '', penalty: {}, consecFail: 0, spark: LS.get('mercati_spark', null) };
+/* Worker: quello di Mercati se impostato, altrimenti quello già configurato in Listino (stesso sito) */
+function workerBase() {
   const st = getSettings();
+  if (st.proxy && st.proxy.trim()) return st.proxy.trim();
+  const l = LS.get('listino.proxyCustom', '');
+  return typeof l === 'string' && /^https:\/\//.test(l.trim()) ? l.trim() : '';
+}
+const workerUrl = (b, u) => (/[?&]url=$/.test(b) ? b : b + (b.includes('?') ? '&' : '?') + 'url=') + encodeURIComponent(u);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* Coda: i proxy pubblici scartano le richieste in parallelo → una alla volta, per priorità
+   (0 = grafico aperto, 1 = prezzi, 2 = notizie, 3 = storici). Con il Worker 4 alla volta. */
+const Q = { items: [], running: 0, seq: 0 };
+function enqueue(fn, prio) { return new Promise((res, rej) => { Q.items.push({ fn, prio, res, rej, seq: Q.seq++ }); setTimeout(pump, 0); }); }
+function pump() {
+  const max = workerBase() ? 4 : 1;
+  while (Q.running < max && Q.items.length) {
+    Q.items.sort((a, b) => (a.prio - b.prio) || (a.seq - b.seq));
+    const j = Q.items.shift(); Q.running++;
+    Promise.resolve().then(j.fn).then(j.res, j.rej).then(() => { Q.running--; setTimeout(pump, 60); });
+  }
+}
+async function rawFetch(url, type, direct) {
   const attempts = [];
-  if (direct) attempts.push({ n: 'diretto', u: url });
-  if (st.proxy && st.proxy.trim()) { const b = st.proxy.trim(); attempts.push({ n: 'Worker', u: (/[?&]url=$/.test(b) ? b : b + (b.includes('?') ? '&' : '?') + 'url=') + encodeURIComponent(url) }); }
-  if (st.usePublic) {
-    const order = PUBLIC_PROXIES.map((p, i) => i);
-    if (NET.preferred != null) { order.splice(order.indexOf(NET.preferred), 1); order.unshift(NET.preferred); }
-    order.forEach(i => attempts.push({ n: PUBLIC_PROXIES[i].n, u: PUBLIC_PROXIES[i].f(url), i }));
+  if (direct) attempts.push({ id: 'diretto', u: url });
+  const w = workerBase(); if (w) attempts.push({ id: 'Worker', u: workerUrl(w, url) });
+  if (getSettings().usePublic) {
+    const pref = LS.get('listino.proxy', '');
+    const now = Date.now();
+    PUBLIC_PROXIES.slice().sort((a, b) => ((NET.penalty[a.id] || 0) > now) - ((NET.penalty[b.id] || 0) > now) || (b.id === pref) - (a.id === pref))
+      .forEach(p => attempts.push({ id: p.id, u: p.f(url) }));
   }
   let lastErr = new Error('Nessuna fonte configurata');
   for (const a of attempts) {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), a.id === 'Worker' ? 12000 : 9000);
     try {
-      const r = await tFetch(a.u);
+      const r = await fetch(a.u, { signal: c.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const txt = await r.text();
       const out = type === 'json' ? JSON.parse(txt) : txt;
-      if (type === 'json' && out && out.chart && out.chart.error && !out.chart.result) throw new Error('Yahoo: ' + (out.chart.error.description || 'errore'));
-      if (a.i != null) NET.preferred = a.i;
-      NET.lastSource = a.n; NET.ok++;
+      delete NET.penalty[a.id]; NET.lastSource = a.id; NET.consecFail = 0;
       return out;
-    } catch (e) { lastErr = e; }
+    } catch (e) {
+      lastErr = e.name === 'AbortError' ? new Error('timeout') : e;
+      if (a.id !== 'Worker' && a.id !== 'diretto') NET.penalty[a.id] = Date.now() + 5 * 60000;
+    } finally { clearTimeout(t); }
   }
-  NET.fail++;
+  NET.consecFail++;
   throw lastErr;
+}
+const INFLIGHT = {};
+function fetchVia(url, { type = 'json', direct = false, prio = 1 } = {}) {
+  if (INFLIGHT[url]) return INFLIGHT[url];
+  const p = enqueue(() => {
+    /* rete giù: non insisto con le richieste di massa, riprovo al giro successivo */
+    if (prio >= 1 && NET.consecFail >= 4) return Promise.reject(new Error('nessun proxy risponde'));
+    return rawFetch(url, type, direct);
+  }, prio).finally(() => { delete INFLIGHT[url]; });
+  INFLIGHT[url] = p;
+  return p;
 }
 
 /* ---- Yahoo Finance ---- */
@@ -300,42 +332,54 @@ function fromChart(res) {
 }
 function parseSpark(j) {
   const out = {};
-  if (!j) return out;
+  if (!j || typeof j !== 'object') return out;
   if (j.spark && j.spark.result) {
-    j.spark.result.forEach(r => { const resp = r.response && r.response[0]; if (resp) out[r.symbol] = fromChart(resp); });
+    j.spark.result.forEach(r => { const resp = r.response && r.response[0]; if (resp && resp.indicators) out[r.symbol] = fromChart(resp); });
     return out;
   }
-  Object.keys(j).forEach(k => { const v = j[k]; if (v && Array.isArray(v.close)) out[k] = { t: v.timestamp || [], c: v.close, prev: v.chartPreviousClose != null ? v.chartPreviousClose : v.previousClose }; });
+  Object.keys(j).forEach(k => { const v = j[k]; if (v && Array.isArray(v.close) && v.close.length) out[k] = { t: v.timestamp || [], c: v.close, prev: v.chartPreviousClose != null ? v.chartPreviousClose : v.previousClose }; });
   return out;
 }
-async function loadYahoo(symbols, range, interval) {
-  const result = {};
-  const batches = chunk(symbols, 20);
-  await pool(batches.map((b, i) => ({ b, i })), 2, async ({ b, i }) => {
-    const host = i % 2 ? 'query2' : 'query1';
-    try {
-      const url = `https://${host}.finance.yahoo.com/v8/finance/spark?symbols=${b.map(encodeURIComponent).join(',')}&range=${range}&interval=${interval}`;
-      Object.assign(result, parseSpark(await fetchVia(url)));
-    } catch (e) { /* passo al fallback simbolo per simbolo */ }
-    const missing = b.filter(s => !result[s] || !result[s].c || !result[s].c.length);
-    await pool(missing, 2, async s => {
+const chartUrl = (s, range, interval) => `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${interval}&includePrePost=false`;
+/* Carica i simboli (già in ordine di priorità) e consegna i dati man mano che arrivano.
+   Prima prova lo "spark" (20 simboli per richiesta); se Yahoo non lo serve, un grafico per simbolo,
+   limitato a `fallbackOnly` se indicato. */
+async function loadYahoo(symbols, range, interval, onData, prio = 1, fallbackOnly = null) {
+  const done = new Set();
+  const deliver = r => { const k = Object.keys(r); if (k.length) { k.forEach(s => done.add(s)); onData(r); } };
+  if (NET.spark !== false) {
+    let ok = 0;
+    await Promise.all(chunk(symbols, 20).map((b, i) => {
+      const url = `https://query${i % 2 ? 2 : 1}.finance.yahoo.com/v8/finance/spark?symbols=${b.map(encodeURIComponent).join(',')}&range=${range}&interval=${interval}`;
+      return fetchVia(url, { prio }).then(j => { const r = parseSpark(j); if (Object.keys(r).length) ok++; deliver(r); }).catch(() => {});
+    }));
+    if (ok) { NET.spark = true; LS.set('mercati_spark', true); }
+    else {
+      /* spark fallito: provo un grafico singolo per capire se è Yahoo o la rete */
+      NET.consecFail = 0;
       try {
-        const j = await fetchVia(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${interval}`);
+        const j = await fetchVia(chartUrl(symbols[0], range, interval), { prio });
         const r = j.chart && j.chart.result && j.chart.result[0];
-        if (r) result[s] = fromChart(r);
-      } catch (e) {}
-    });
-  });
-  return result;
+        if (!r) return done.size;
+        deliver({ [symbols[0]]: fromChart(r) });
+        NET.spark = false; LS.set('mercati_spark', false);
+      } catch (e) { return done.size; }
+    }
+  }
+  let missing = symbols.filter(s => !done.has(s));
+  if (fallbackOnly) missing = missing.filter(s => fallbackOnly.has(s));
+  await Promise.all(missing.map(s => fetchVia(chartUrl(s, range, interval), { prio: prio + 0.5 })
+    .then(j => { const r = j.chart && j.chart.result && j.chart.result[0]; if (r) deliver({ [s]: fromChart(r) }); }).catch(() => {})));
+  return done.size;
 }
 async function loadChart(symbol, range, interval) {
-  const j = await fetchVia(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`);
+  const j = await fetchVia(chartUrl(symbol, range, interval), { prio: 0 });
   const r = j.chart && j.chart.result && j.chart.result[0];
   if (!r) throw new Error('Nessun dato');
   return fromChart(r);
 }
 async function searchYahoo(q) {
-  const j = await fetchVia(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&lang=it-IT`);
+  const j = await fetchVia(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&lang=it-IT`, { prio: 0 });
   return (j.quotes || []).filter(x => x.symbol).map(x => ({ s: x.symbol, n: x.shortname || x.longname || x.symbol, ex: x.exchDisp || x.exchange || '', type: x.typeDisp || x.quoteType || '' }));
 }
 
@@ -358,7 +402,7 @@ const NEWS_FEEDS = [
   { k: 'us', n: 'Wall Street (EN)', u: 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI&region=US&lang=en-US' },
   { k: 'world', n: 'Global markets (EN)', u: 'https://news.google.com/rss/search?q=stock+market+OR+bond+yields+OR+treasuries+when:1d&hl=en-US&gl=US&ceid=US:en' },
 ];
-async function loadNews(url) { return parseRSS(await fetchVia(url, { type: 'text' })); }
+async function loadNews(url) { return parseRSS(await fetchVia(url, { type: 'text', prio: 2 })); }
 const symbolNewsUrl = s => `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(s)}&region=US&lang=en-US`;
 
 /* ---- BCE: curva euro AAA e rendimenti decennali per Paese ---- */
@@ -381,14 +425,14 @@ async function loadECB() {
   const out = { curve: null, irs: null };
   try {
     const key = ECB_TENORS.map(t => t[1]).join('+');
-    const txt = await fetchVia(`https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.${key}?lastNObservations=25&format=csvdata`, { type: 'text', direct: true });
+    const txt = await fetchVia(`https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.${key}?lastNObservations=25&format=csvdata`, { type: 'text', direct: true, prio: 3 });
     const rows = parseCSV(txt); const by = {};
     rows.forEach(r => { const k = r.DATA_TYPE_FM; (by[k] = by[k] || []).push({ d: r.TIME_PERIOD, v: parseFloat(r.OBS_VALUE) }); });
     Object.values(by).forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1));
     out.curve = ECB_TENORS.map(([lab, code, m]) => { const a = by[code] || []; const l = a[a.length - 1]; const p = a.length > 1 ? a[a.length - 2] : null; const mAgo = a.length > 21 ? a[a.length - 22] : a[0]; return { lab, m, v: l ? l.v : null, d: l ? l.d : null, chg: l && p ? (l.v - p.v) * 100 : null, chgM: l && mAgo ? (l.v - mAgo.v) * 100 : null }; });
   } catch (e) {}
   try {
-    const txt = await fetchVia('https://data-api.ecb.europa.eu/service/data/IRS/M.IT+DE+FR+ES.L.L40.CI.0000.EUR.N.Z?lastNObservations=13&format=csvdata', { type: 'text', direct: true });
+    const txt = await fetchVia('https://data-api.ecb.europa.eu/service/data/IRS/M.IT+DE+FR+ES.L.L40.CI.0000.EUR.N.Z?lastNObservations=13&format=csvdata', { type: 'text', direct: true, prio: 3 });
     const rows = parseCSV(txt); const by = {};
     rows.forEach(r => { (by[r.REF_AREA] = by[r.REF_AREA] || []).push({ d: r.TIME_PERIOD, v: parseFloat(r.OBS_VALUE) }); });
     Object.values(by).forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1));
@@ -437,6 +481,7 @@ function computeMetrics(sym, intra, daily) {
       else if (liveD > lastD) { dc.push(m.price); dt.push(m.time); }
     }
     m.closes = dc; m.dates = dt;
+    if (!m.spark || m.spark.length < 2) m.spark = dc.slice(-30);
     const p = dc[dc.length - 1];
     const yr = new Date().getUTCFullYear(); let yi = -1;
     for (let i = dt.length - 1; i >= 0; i--) { if (new Date(dt[i] * 1000).getUTCFullYear() < yr) { yi = i; break; } }
@@ -1073,7 +1118,7 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
   const save = () => { setSettings(s); LS.set('mercati_settings', s); toast('Impostazioni salvate'); onClose(); onReload(); };
   const doTest = async () => {
     setTest('Test in corso…'); LS.set('mercati_settings', s);
-    try { const t0 = Date.now(); const j = await fetchVia('https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1d&interval=5m'); const p = j.chart.result[0].meta.regularMarketPrice; setTest(`OK via ${NET.lastSource} in ${Date.now() - t0} ms · S&P 500 ${fmt(p, 2)}`); }
+    try { const t0 = Date.now(); NET.consecFail = 0; const j = await fetchVia('https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1d&interval=5m', { prio: 0 }); const p = j.chart.result[0].meta.regularMarketPrice; setTest(`OK via ${NET.lastSource} in ${Date.now() - t0} ms · S&P 500 ${fmt(p, 2)}`); }
     catch (e) { setTest('Errore: ' + e.message); }
     LS.set('mercati_settings', settings);
   };
@@ -1098,7 +1143,7 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
         <p className="muted" style={{ fontSize: 12 }}>I prezzi si aggiornano solo quando l'app è aperta in primo piano. Storici e indicatori ogni 15 minuti, dati BCE ogni ora.</p>
         <div className="btns" style={{ marginTop: 14 }}><button className="btn pri" onClick={save}>Salva</button></div>
         <label className="lbl" style={{ marginTop: 20 }}>App</label>
-        <div className="btns"><button className="btn" onClick={doCheck}>Aggiorna app</button><button className="btn" onClick={() => { localStorage.removeItem('mercati_cache_v1'); hardReload(); }}>Svuota cache dati</button></div>
+        <div className="btns"><button className="btn" onClick={doCheck}>Aggiorna app</button><button className="btn" onClick={() => { localStorage.removeItem('mercati_cache_v1'); localStorage.removeItem('mercati_spark'); hardReload(); }}>Svuota cache dati</button></div>
         <p className="muted" style={{ fontSize: 12 }}>Versione {APP_VERSION}{chk ? ' · ' + chk : ''}</p>
       </div>
     </div>
@@ -1140,8 +1185,11 @@ function App() {
   const [update, setUpdate] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
   const [, setTick] = useState(0);
+  const [progress, setProgress] = useState(null);
   const triedDaily = useRef(new Set(Object.keys(cache.daily || {})));
+  const lastTry = useRef(0);
   const busyRef = useRef(false); const tsRef = useRef(ts); tsRef.current = ts;
+  const wlRef = useRef(wl); wlRef.current = wl;
   const setWl = v => { setWlState(v); LS.set('mercati_wl', v); };
   const toast = m => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); };
   useEffect(() => LS.set('mercati_tab', tab), [tab]);
@@ -1151,22 +1199,30 @@ function App() {
 
   const refresh = useCallback(async (force = false) => {
     if (busyRef.current) return; busyRef.current = true; setBusy(true);
-    const now = Date.now(); const syms = symRef.current; const T = { ...tsRef.current };
-    let newIntra = null, newDaily = null, newEcb = null;
+    lastTry.current = Date.now();
+    NET.consecFail = 0;
+    const now = Date.now(); const T0 = { ...tsRef.current };
+    const wls = wlRef.current.map(w => w.s);
+    const syms = Array.from(new Set([...PRIORITY, ...wls, ...symRef.current]));
+    const prioSet = new Set([...PRIORITY, ...wls]);
+    const stamp = (k) => { const v = Date.now(); tsRef.current = { ...tsRef.current, [k]: v }; setTs(x => ({ ...x, [k]: v })); };
+    if (force || now - T0.e > ECB_EVERY) loadECB().then(r => { if (r && (r.curve || r.irs)) { setEcb(r); stamp('e'); } });
+    const count = r => setProgress(p => p ? { ...p, n: p.n + Object.keys(r).length } : p);
+    let gotI = 0, gotD = 0;
     try {
-      const jobs = [loadYahoo(syms, '1d', '5m').then(r => { newIntra = r; })];
-      const missingDaily = syms.some(s => !triedDaily.current.has(s));
-      if (force || missingDaily || now - T.d > DAILY_EVERY) jobs.push(loadYahoo(syms, '1y', '1d').then(r => { newDaily = r; syms.forEach(x => triedDaily.current.add(x)); }));
-      if (force || now - T.e > ECB_EVERY) jobs.push(loadECB().then(r => { newEcb = r; }));
-      await Promise.all(jobs);
-      const got = newIntra ? Object.keys(newIntra).length : 0;
-      if (got === 0) throw new Error('nessun prezzo ricevuto');
-      setErr('');
-      setIntra(p => { const n = { ...p, ...newIntra }; return n; }); T.i = Date.now();
-      if (newDaily && Object.keys(newDaily).length) { setDaily(p => ({ ...p, ...newDaily })); T.d = Date.now(); }
-      if (newEcb && (newEcb.curve || newEcb.irs)) { setEcb(newEcb); T.e = Date.now(); }
-      setTs(T);
+      setProgress({ n: 0, tot: NET.spark === false ? prioSet.size : syms.length, ph: 'prezzi' });
+      gotI = await loadYahoo(syms, '1d', '5m', r => { setIntra(p => ({ ...p, ...r })); count(r); }, 1, NET.spark === false ? prioSet : null);
+      if (gotI) { stamp('i'); setErr(''); }
+      const missingDaily = syms.some(x => !triedDaily.current.has(x));
+      if (force || missingDaily || now - T0.d > DAILY_EVERY) {
+        setProgress({ n: 0, tot: syms.length, ph: 'storici' });
+        gotD = await loadYahoo(syms, '1y', '1d', r => { setDaily(p => ({ ...p, ...r })); count(r); }, 3);
+        syms.forEach(x => triedDaily.current.add(x));
+        if (gotD) { stamp('d'); if (!gotI) stamp('i'); setErr(''); }
+      }
+      if (!gotI && !gotD) throw new Error(NET.consecFail ? 'nessun proxy risponde' : 'nessun dato ricevuto');
     } catch (e) { setErr(e.message || String(e)); }
+    setProgress(null);
     busyRef.current = false; setBusy(false);
   }, []);
 
@@ -1180,7 +1236,8 @@ function App() {
     const iv = setInterval(() => {
       setTick(x => x + 1);
       const st = getSettings();
-      if (document.visibilityState === 'visible' && st.auto && Date.now() - tsRef.current.i > st.interval * 1000) refreshRef.current();
+      const every = Math.max(st.interval, NET.spark === false && !workerBase() ? 180 : 0) * 1000;
+      if (document.visibilityState === 'visible' && st.auto && Date.now() - Math.max(tsRef.current.i, lastTry.current) > every) refreshRef.current();
     }, 5000);
     const vis = () => { if (document.visibilityState === 'visible' && Date.now() - tsRef.current.i > 30000) refreshRef.current(); };
     document.addEventListener('visibilitychange', vis);
@@ -1222,7 +1279,7 @@ function App() {
       <header className="top">
         <div className="hrow">
           <div className="brand">Mercati<span>.</span></div>
-          <div className="status"><div className={'dot ' + dotCls} /><span>{ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'Worker' && NET.lastSource !== 'diretto' ? ' · ' + NET.lastSource : ''}</span></div>
+          <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'Worker' && NET.lastSource !== 'diretto' ? ' · ' + NET.lastSource : ''}</span></div>
           <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
           <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
         </div>
@@ -1231,7 +1288,7 @@ function App() {
       <nav className="tabs">{TABS.map(([k, ic, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{ic}</b>{l}</button>)}</nav>
 
       {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
-      {!err && noData && busy && <div className="banner">Primo caricamento dei mercati in corso (circa 10–20 secondi)…</div>}
+      {!err && noData && busy && <div className="banner">Primo caricamento in corso{progress ? ` (${Math.min(progress.n, progress.tot)}/${progress.tot})` : ''}: i riquadri si riempiono man mano che arrivano i dati.{!workerBase() && ' Con i proxy pubblici può volerci qualche minuto: con il Worker (anche quello di Listino) è molto più veloce.'}</div>}
 
       {tab === 'home' && <Panoramica M={M} regime={regime} analysis={analysis} onOpen={setDetail} copyForClaude={copyForClaude} />}
       {tab === 'mkt' && <Mercati M={M} onOpen={setDetail} />}
