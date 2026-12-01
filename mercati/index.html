@@ -3,12 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.4.0">
+<meta name="app-version" content="1.5.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mercati">
 <title>Mercati · Market Monitor</title>
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{
   --bg:#0b0f14;--panel:#111821;--panel2:#16202b;--border:#1f2b38;--text:#e6edf3;--muted:#8796a5;
@@ -34,7 +37,9 @@ a{color:var(--accent);text-decoration:none}
 header.top{position:sticky;top:0;z-index:20;background:var(--hdr);backdrop-filter:blur(10px);margin:0 -12px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--border)}
 .hrow{display:flex;align-items:center;gap:10px}
 .brand{font-weight:800;font-size:18px;letter-spacing:.3px}
+.brand{display:flex;align-items:center;gap:8px}
 .brand span{color:var(--accent)}
+.logo{width:28px;height:28px;border-radius:8px;flex-shrink:0;box-shadow:0 0 0 1px var(--border)}
 .status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .dot.ok{background:var(--up);box-shadow:0 0 8px var(--up)}.dot.warn{background:var(--warn)}.dot.err{background:var(--down)}
@@ -162,7 +167,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1383,7 +1388,7 @@ function App() {
     <div className="app">
       <header className="top">
         <div className="hrow">
-          <div className="brand">Mercati<span>.</span></div>
+          <div className="brand"><svg className="logo" viewBox="0 0 110 110" aria-hidden="true"><rect width="110" height="110" rx="24" fill="#ffffff" /><rect x="18" y="68" width="14" height="18" rx="3" fill="#0d9488" /><rect x="38" y="56" width="14" height="30" rx="3" fill="#0d9488" /><rect x="58" y="60" width="14" height="26" rx="3" fill="#0d9488" /><rect x="78" y="40" width="14" height="46" rx="3" fill="#0d9488" /><polyline points="22,58 44,46 64,50 85,28" fill="none" stroke="#0f172a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="85" cy="28" r="6" fill="#0f172a" /></svg>Mercati</div>
           <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'diretto' ? ' · ' + (NET.lastSource === 'Worker' ? workerName().replace('Worker ', 'W. ') : NET.lastSource) : ''}</span></div>
           <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
           <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
