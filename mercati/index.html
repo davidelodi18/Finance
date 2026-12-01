@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.1.0">
+<meta name="app-version" content="1.2.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -145,7 +145,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -261,7 +261,8 @@ const PUBLIC_PROXIES = [
   { id: 'allorigins', f: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
   { id: 'codetabs', f: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
 ];
-const NET = { lastSource: '', penalty: {}, consecFail: 0, spark: LS.get('mercati_spark', null) };
+const sparkSaved = LS.get('mercati_spark2', null);
+const NET = { lastSource: '', penalty: {}, consecFail: 0, log: [], sparkOk: 0, sparkFail: 0, spark: sparkSaved && Date.now() - sparkSaved.t < 864e5 ? sparkSaved.v : null };
 /* Worker: quello di Mercati se impostato, altrimenti quello già configurato in Listino (stesso sito) */
 function workerBase() {
   const st = getSettings();
@@ -305,7 +306,7 @@ async function rawFetch(url, type, direct) {
       delete NET.penalty[a.id]; NET.lastSource = a.id; NET.consecFail = 0;
       return out;
     } catch (e) {
-      lastErr = e.name === 'AbortError' ? new Error('timeout') : e;
+      lastErr = e.name === 'AbortError' ? new Error('timeout ' + a.id) : new Error(e.message + ' (' + a.id + ')');
       if (a.id !== 'Worker' && a.id !== 'diretto') NET.penalty[a.id] = Date.now() + 5 * 60000;
     } finally { clearTimeout(t); }
   }
@@ -341,36 +342,40 @@ function parseSpark(j) {
   return out;
 }
 const chartUrl = (s, range, interval) => `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${interval}&includePrePost=false`;
-/* Carica i simboli (già in ordine di priorità) e consegna i dati man mano che arrivano.
-   Prima prova lo "spark" (20 simboli per richiesta); se Yahoo non lo serve, un grafico per simbolo,
-   limitato a `fallbackOnly` se indicato. */
-async function loadYahoo(symbols, range, interval, onData, prio = 1, fallbackOnly = null) {
-  const done = new Set();
-  const deliver = r => { const k = Object.keys(r); if (k.length) { k.forEach(s => done.add(s)); onData(r); } };
-  if (NET.spark !== false) {
-    let ok = 0;
-    await Promise.all(chunk(symbols, 20).map((b, i) => {
-      const url = `https://query${i % 2 ? 2 : 1}.finance.yahoo.com/v8/finance/spark?symbols=${b.map(encodeURIComponent).join(',')}&range=${range}&interval=${interval}`;
-      return fetchVia(url, { prio }).then(j => { const r = parseSpark(j); if (Object.keys(r).length) ok++; deliver(r); }).catch(() => {});
-    }));
-    if (ok) { NET.spark = true; LS.set('mercati_spark', true); }
-    else {
-      /* spark fallito: provo un grafico singolo per capire se è Yahoo o la rete */
-      NET.consecFail = 0;
-      try {
-        const j = await fetchVia(chartUrl(symbols[0], range, interval), { prio });
-        const r = j.chart && j.chart.result && j.chart.result[0];
-        if (!r) return done.size;
-        deliver({ [symbols[0]]: fromChart(r) });
-        NET.spark = false; LS.set('mercati_spark', false);
-      } catch (e) { return done.size; }
-    }
+const sparkUrl = (b, range, interval) => `https://query1.finance.yahoo.com/v8/finance/spark?symbols=${b.map(encodeURIComponent).join(',')}&range=${range}&interval=${interval}`;
+function netLog(what, msg) { NET.log.unshift({ t: new Date().toLocaleTimeString('it-IT'), what, msg: String(msg).slice(0, 140) }); NET.log.length = Math.min(NET.log.length, 12); }
+/* un grafico per simbolo: la richiesta più affidabile (la stessa di Listino) */
+async function loadCharts(symbols, range, interval, onData, prio = 1) {
+  let n = 0;
+  await Promise.all(symbols.map(s => fetchVia(chartUrl(s, range, interval), { prio })
+    .then(j => {
+      const r = j && j.chart && j.chart.result && j.chart.result[0];
+      if (r && r.timestamp) { n++; onData({ [s]: fromChart(r) }); }
+      else netLog('grafico ' + s, (j && j.chart && j.chart.error && j.chart.error.description) || 'nessun dato');
+    }).catch(e => netLog('grafico ' + s, e.message))));
+  return n;
+}
+/* gruppi da 20 simboli; se Yahoo rifiuta un gruppo lo divido a metà finché isolo il simbolo problematico */
+async function sparkGroup(b, range, interval, onData, prio, leafCharts) {
+  try {
+    const j = await fetchVia(sparkUrl(b, range, interval), { prio });
+    const r = parseSpark(j); const k = Object.keys(r).length;
+    if (!k) throw new Error((j && j.finance && j.finance.error && j.finance.error.description) || 'risposta senza dati');
+    NET.sparkOk++; onData(r); return k;
+  } catch (e) {
+    NET.sparkFail++; netLog('gruppo ' + b.length + ' (' + b[0] + '…)', e.message);
+    if (NET.consecFail >= 4) return 0;
+    if (b.length <= 2) return leafCharts ? loadCharts(b, range, interval, onData, prio + 0.5) : 0;
+    const h = Math.ceil(b.length / 2);
+    const [x, y] = await Promise.all([sparkGroup(b.slice(0, h), range, interval, onData, prio, leafCharts), sparkGroup(b.slice(h), range, interval, onData, prio, leafCharts)]);
+    return x + y;
   }
-  let missing = symbols.filter(s => !done.has(s));
-  if (fallbackOnly) missing = missing.filter(s => fallbackOnly.has(s));
-  await Promise.all(missing.map(s => fetchVia(chartUrl(s, range, interval), { prio: prio + 0.5 })
-    .then(j => { const r = j.chart && j.chart.result && j.chart.result[0]; if (r) deliver({ [s]: fromChart(r) }); }).catch(() => {})));
-  return done.size;
+}
+async function loadSpark(symbols, range, interval, onData, prio = 1, leafCharts = true) {
+  if (!symbols.length) return 0;
+  if (NET.spark === false) return leafCharts ? loadCharts(symbols, range, interval, onData, prio + 0.5) : 0;
+  const parts = await Promise.all(chunk(symbols, 20).map(b => sparkGroup(b, range, interval, onData, prio, leafCharts)));
+  return parts.reduce((a, b) => a + b, 0);
 }
 async function loadChart(symbol, range, interval) {
   const j = await fetchVia(chartUrl(symbol, range, interval), { prio: 0 });
@@ -472,7 +477,12 @@ function computeMetrics(sym, intra, daily) {
   }
   let dc = null, dt = null;
   if (daily) { const cl = clean(daily.t, daily.c); dc = cl.c.slice(); dt = cl.t.slice(); }
-  if (m.price == null && dc && dc.length) { m.price = dc[dc.length - 1]; m.prev = dc[dc.length - 2]; m.time = dt[dt.length - 1]; }
+  if (m.price == null && dc && dc.length) {
+    const meta = daily.meta || {};
+    m.price = meta.regularMarketPrice || dc[dc.length - 1];
+    m.time = meta.regularMarketTime || dt[dt.length - 1];
+    m.prev = dayKey(dt[dt.length - 1]) === dayKey(m.time) ? dc[dc.length - 2] : dc[dc.length - 1];
+  }
   if (m.price != null && m.prev) { m.chg = m.price - m.prev; m.chgPct = m.price / m.prev - 1; }
   if (dc && dc.length > 5) {
     if (m.price != null && m.time) {
@@ -1133,6 +1143,10 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={s.usePublic} onChange={e => setS({ ...s, usePublic: e.target.checked })} /> Usa i proxy pubblici come riserva</label>
         <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={doTest}>Prova connessione</button></div>
         {test && <p className="muted" style={{ fontSize: 12.5 }}>{test}</p>}
+        <label className="lbl">Diagnostica</label>
+        <p className="muted" style={{ fontSize: 12, margin: '0 0 6px' }}>Fonte: {NET.lastSource || '—'}{workerBase() ? ' (Worker attivo' + (s.proxy ? '' : ', quello di Listino') + ')' : ' (nessun Worker)'} · gruppi ok {NET.sparkOk}, falliti {NET.sparkFail} · modalità {NET.spark === false ? 'un titolo alla volta' : 'a gruppi'}</p>
+        {NET.log.length ? <div style={{ fontSize: 11.5, background: 'var(--panel2)', borderRadius: 8, padding: '6px 8px', maxHeight: 160, overflow: 'auto' }}>{NET.log.map((l, i) => <div key={i} style={{ padding: '2px 0' }}><span className="muted">{l.t}</span> {l.what}: {l.msg}</div>)}</div> : <p className="muted" style={{ fontSize: 12 }}>Nessun errore registrato.</p>}
+        <div className="btns" style={{ marginTop: 6 }}><button className="btn" onClick={() => copyText(JSON.stringify({ v: APP_VERSION, src: NET.lastSource, worker: !!workerBase(), sparkOk: NET.sparkOk, sparkFail: NET.sparkFail, spark: NET.spark, log: NET.log }, null, 1)).then(() => toast('Diagnostica copiata'))}>Copia diagnostica</button></div>
         <label className="lbl">Aggiornamento automatico prezzi</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <select value={s.interval} onChange={e => setS({ ...s, interval: Number(e.target.value) })}>
@@ -1143,7 +1157,7 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
         <p className="muted" style={{ fontSize: 12 }}>I prezzi si aggiornano solo quando l'app è aperta in primo piano. Storici e indicatori ogni 15 minuti, dati BCE ogni ora.</p>
         <div className="btns" style={{ marginTop: 14 }}><button className="btn pri" onClick={save}>Salva</button></div>
         <label className="lbl" style={{ marginTop: 20 }}>App</label>
-        <div className="btns"><button className="btn" onClick={doCheck}>Aggiorna app</button><button className="btn" onClick={() => { localStorage.removeItem('mercati_cache_v1'); localStorage.removeItem('mercati_spark'); hardReload(); }}>Svuota cache dati</button></div>
+        <div className="btns"><button className="btn" onClick={doCheck}>Aggiorna app</button><button className="btn" onClick={() => { localStorage.removeItem('mercati_cache_v1'); localStorage.removeItem('mercati_spark2'); hardReload(); }}>Svuota cache dati</button></div>
         <p className="muted" style={{ fontSize: 12 }}>Versione {APP_VERSION}{chk ? ' · ' + chk : ''}</p>
       </div>
     </div>
@@ -1208,19 +1222,39 @@ function App() {
     const stamp = (k) => { const v = Date.now(); tsRef.current = { ...tsRef.current, [k]: v }; setTs(x => ({ ...x, [k]: v })); };
     if (force || now - T0.e > ECB_EVERY) loadECB().then(r => { if (r && (r.curve || r.irs)) { setEcb(r); stamp('e'); } });
     const count = r => setProgress(p => p ? { ...p, n: p.n + Object.keys(r).length } : p);
-    let gotI = 0, gotD = 0;
+    let gotI = 0, gotD = 0, gotR = 0;
+    const prioList = Array.from(prioSet);
+    const rest = syms.filter(x => !prioSet.has(x));
+    const onDaily = r => { setDaily(p => ({ ...p, ...r })); count(r); };
+    const onIntra = r => { setIntra(p => ({ ...p, ...r })); count(r); };
+    const stale = force || now - T0.d > DAILY_EVERY;
     try {
-      setProgress({ n: 0, tot: NET.spark === false ? prioSet.size : syms.length, ph: 'prezzi' });
-      gotI = await loadYahoo(syms, '1d', '5m', r => { setIntra(p => ({ ...p, ...r })); count(r); }, 1, NET.spark === false ? prioSet : null);
-      if (gotI) { stamp('i'); setErr(''); }
-      const missingDaily = syms.some(x => !triedDaily.current.has(x));
-      if (force || missingDaily || now - T0.d > DAILY_EVERY) {
-        setProgress({ n: 0, tot: syms.length, ph: 'storici' });
-        gotD = await loadYahoo(syms, '1y', '1d', r => { setDaily(p => ({ ...p, ...r })); count(r); }, 3);
-        syms.forEach(x => triedDaily.current.add(x));
-        if (gotD) { stamp('d'); if (!gotI) stamp('i'); setErr(''); }
+      /* 1) titoli principali: un grafico a 1 anno per simbolo (prezzo + storico), si riempiono uno alla volta */
+      if (stale || prioList.some(x => !triedDaily.current.has(x))) {
+        setProgress({ n: 0, tot: prioList.length, ph: 'principali' });
+        gotD = await loadCharts(prioList, '1y', '1d', onDaily, 1);
+        prioList.forEach(x => triedDaily.current.add(x));
+        if (gotD) { stamp('i'); setErr(''); }
       }
-      if (!gotI && !gotD) throw new Error(NET.consecFail ? 'nessun proxy risponde' : 'nessun dato ricevuto');
+      /* 2) prezzi intraday: a gruppi; se i gruppi non funzionano, solo i principali uno per uno */
+      if (NET.spark === false) {
+        setProgress({ n: 0, tot: prioList.length, ph: 'prezzi' });
+        gotI = await loadCharts(prioList, '1d', '5m', onIntra, 1);
+      } else {
+        setProgress({ n: 0, tot: syms.length, ph: 'prezzi' });
+        gotI = await loadSpark(syms, '1d', '5m', onIntra, 1, false);
+        if (NET.sparkOk) LS.set('mercati_spark2', { v: true, t: Date.now() });
+        else if (NET.sparkFail && (gotD || NET.consecFail === 0)) { NET.spark = false; LS.set('mercati_spark2', { v: false, t: Date.now() }); netLog('modalità', 'gruppi non supportati: passo a un titolo alla volta'); }
+      }
+      if (gotI) { stamp('i'); setErr(''); }
+      /* 3) storici di tutti gli altri */
+      if (stale || rest.some(x => !triedDaily.current.has(x))) {
+        setProgress({ n: 0, tot: rest.length, ph: 'storici' });
+        gotR = await loadSpark(rest, '1y', '1d', onDaily, 3, true);
+        rest.forEach(x => triedDaily.current.add(x));
+      }
+      if (gotD || gotR) { stamp('d'); if (!gotI) stamp('i'); setErr(''); }
+      if (!gotI && !gotD && !gotR) throw new Error(NET.log[0] ? NET.log[0].msg : 'nessun dato ricevuto');
     } catch (e) { setErr(e.message || String(e)); }
     setProgress(null);
     busyRef.current = false; setBusy(false);
