@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="app-version" content="1.0.0">
+<meta name="theme-color" content="#0b0f14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mercati">
+<title>Mercati · Market Monitor</title>
+<style>
+:root{
+  --bg:#0b0f14;--panel:#111821;--panel2:#16202b;--border:#1f2b38;--text:#e6edf3;--muted:#8796a5;
+  --accent:#2dd4bf;--up:#22c55e;--down:#ef4444;--warn:#f59e0b;--blue:#60a5fa;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;width:100%}
+a{color:var(--accent);text-decoration:none}
+.num{font-variant-numeric:tabular-nums}
+.up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
+.app{max-width:1240px;margin:0 auto;padding:0 12px calc(84px + env(safe-area-inset-bottom))}
+header.top{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.92);backdrop-filter:blur(10px);margin:0 -12px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--border)}
+.hrow{display:flex;align-items:center;gap:10px}
+.brand{font-weight:800;font-size:18px;letter-spacing:.3px}
+.brand span{color:var(--accent)}
+.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--up);box-shadow:0 0 8px var(--up)}.dot.warn{background:var(--warn)}.dot.err{background:var(--down)}
+.iconbtn{background:var(--panel2);border:1px solid var(--border);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;font-size:16px}
+.iconbtn.spin span{display:inline-block;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sessions{display:flex;gap:6px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
+.sessions::-webkit-scrollbar{display:none}
+.chip{white-space:nowrap;font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+.chip.open{color:var(--up);border-color:rgba(34,197,94,.4)}
+.chip.pre{color:var(--warn);border-color:rgba(245,158,11,.4)}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:rgba(17,24,33,.97);backdrop-filter:blur(10px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs button{background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);padding:4px 6px;min-width:52px}
+nav.tabs button b{font-size:18px;font-weight:400}
+nav.tabs button.on{color:var(--accent)}
+@media(min-width:900px){
+  nav.tabs{position:static;background:none;border:none;justify-content:flex-start;gap:4px;padding:8px 0 0}
+  nav.tabs button{flex-direction:row;font-size:13px;gap:6px;padding:7px 12px;border-radius:9px}
+  nav.tabs button b{font-size:14px}
+  nav.tabs button.on{background:var(--panel2)}
+  .app{padding-bottom:30px}
+}
+.grid{display:grid;gap:12px}
+@media(min-width:900px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1.2fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:12px}
+.card h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.card h3 .r{margin-left:auto;text-transform:none;letter-spacing:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:9px 10px;text-align:left}
+.tile .n{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .p{font-size:16px;font-weight:700;margin-top:2px}
+.tile .c{font-size:12px;font-weight:600}
+.rows{display:flex;flex-direction:column}
+.row{display:grid;grid-template-columns:1fr 70px 86px 64px 58px;align-items:center;gap:6px;padding:9px 2px;border-bottom:1px solid var(--border);background:none;border-left:none;border-right:none;border-top:none;text-align:left;width:100%}
+.row:last-child{border-bottom:none}
+.row .nm{font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .sy{font-size:11px;color:var(--muted)}
+.row .px,.row .pc,.row .pp{text-align:right;font-variant-numeric:tabular-nums}
+.row .pc,.row .pp{font-weight:600;font-size:13px}
+.rowh{font-size:11px;color:var(--muted);padding:4px 2px;border-bottom:1px solid var(--border)}
+.rowh>div{text-align:right}.rowh>div:first-child{text-align:left}
+@media(max-width:480px){.row{grid-template-columns:minmax(0,1fr) 44px 74px 58px 50px;gap:5px}.row .spark{width:44px}.row .nm{font-size:13px}.row .pc,.row .pp{font-size:12.5px}}
+.seg{display:flex;gap:4px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:3px;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.seg button{background:none;border:none;padding:6px 10px;border-radius:7px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.seg button.on{background:var(--accent);color:#04201c;font-weight:700}
+.brief p{margin:0 0 8px;line-height:1.5}
+.brief h4{margin:12px 0 4px;font-size:12.5px;color:var(--accent);text-transform:uppercase;letter-spacing:.6px}
+.brief h4:first-child{margin-top:0}
+.flag{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--border);line-height:1.4}
+.flag:last-child{border-bottom:none}
+.flag i{font-style:normal;font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;flex-shrink:0;margin-top:1px}
+.flag i.alto{background:rgba(239,68,68,.15);color:var(--down)}
+.flag i.medio{background:rgba(245,158,11,.15);color:var(--warn)}
+.flag i.info{background:rgba(96,165,250,.15);color:var(--blue)}
+.flag i.ok{background:rgba(34,197,94,.15);color:var(--up)}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+table.t th{font-size:11px;color:var(--muted);font-weight:500;text-align:right;padding:5px 4px;border-bottom:1px solid var(--border)}
+table.t th:first-child,table.t td:first-child{text-align:left}
+table.t td{padding:7px 4px;border-bottom:1px solid var(--border);text-align:right;font-variant-numeric:tabular-nums}
+table.t tr:last-child td{border-bottom:none}
+table.t tr.click{cursor:pointer}
+.tbl-wrap{overflow-x:auto}
+.badge{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
+.b-OW{background:rgba(34,197,94,.16);color:var(--up)}
+.b-N{background:rgba(135,150,165,.16);color:var(--muted)}
+.b-UW{background:rgba(239,68,68,.16);color:var(--down)}
+.heat{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:6px}
+.heat button{border:none;border-radius:9px;padding:10px 8px;text-align:left;min-height:62px;color:#fff}
+.heat .hn{font-size:11.5px;font-weight:600;line-height:1.2}
+.heat .hv{font-size:15px;font-weight:800;margin-top:4px}
+.comp{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px}
+.comp:last-child{border-bottom:none}
+.comp small{display:block;color:var(--muted);font-size:11.5px}
+.bar{height:8px;background:var(--panel2);border-radius:4px;position:relative;overflow:hidden}
+.bar>div{position:absolute;top:0;bottom:0}
+.bar:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted)}
+.btn{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px 12px;font-weight:600}
+.btn.pri{background:var(--accent);color:#04201c;border-color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
+@media(min-width:760px){.overlay{align-items:center}}
+.sheet{background:var(--panel);border:1px solid var(--border);border-radius:18px 18px 0 0;width:100%;max-width:820px;max-height:92vh;overflow-y:auto;padding:16px 14px calc(18px + env(safe-area-inset-bottom))}
+@media(min-width:760px){.sheet{border-radius:18px}}
+.sheet .sh{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+.sheet .sh h2{margin:0;font-size:19px}
+.close{margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:11px;color:var(--muted)}.stat .v{font-weight:700;margin-top:2px}
+.news a{display:block;padding:10px 0;border-bottom:1px solid var(--border);color:var(--text)}
+.news a:last-child{border-bottom:none}
+.news .meta{font-size:11.5px;color:var(--muted);margin-top:3px}
+.banner{margin-top:12px;padding:10px 12px;border-radius:11px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);font-size:13px;line-height:1.45}
+.banner.err{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.08)}
+.foot{font-size:11.5px;color:var(--muted);text-align:center;margin:18px 0 6px;line-height:1.5}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--accent);color:#04201c;font-weight:700;padding:9px 16px;border-radius:999px;z-index:80;font-size:13px}
+.srch{position:relative}
+.srch .res{position:absolute;left:0;right:0;top:44px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;z-index:10;max-height:300px;overflow:auto}
+.srch .res button{display:flex;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border);padding:9px 10px;gap:8px}
+.lbl{font-size:12px;color:var(--muted);margin:12px 0 5px;display:block}
+.chartbox{position:relative;margin-top:6px}
+.chartbox .tip{position:absolute;top:4px;left:6px;font-size:12px;background:rgba(17,24,33,.85);padding:3px 7px;border-radius:6px;pointer-events:none}
+.legend{display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-top:4px}
+.legend span:before{content:"";display:inline-block;width:10px;height:2px;margin-right:4px;vertical-align:middle;background:currentColor}
+.big{font-size:26px;font-weight:800}
+.pulse{animation:pulse 1.2s ease}
+@keyframes pulse{0%{background:rgba(45,212,191,.18)}100%{background:transparent}}
+.update-modal{text-align:center;padding:24px 18px}
+.update-modal .big{color:var(--accent)}
+</style>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+const APP_VERSION = '1.0.0';
+
+/* =========================================================
+   UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
+   ========================================================= */
+const UNIVERSE = {
+  indici: [
+    { s: '^GSPC', n: 'S&P 500', r: 'USA' }, { s: '^NDX', n: 'Nasdaq 100', r: 'USA' },
+    { s: '^DJI', n: 'Dow Jones', r: 'USA' }, { s: '^RUT', n: 'Russell 2000', r: 'USA' },
+    { s: '^STOXX50E', n: 'Euro Stoxx 50', r: 'Europa' }, { s: '^STOXX', n: 'Stoxx Europe 600', r: 'Europa' },
+    { s: 'FTSEMIB.MI', n: 'FTSE MIB', r: 'Italia' }, { s: '^GDAXI', n: 'DAX', r: 'Europa' },
+    { s: '^FCHI', n: 'CAC 40', r: 'Europa' }, { s: '^FTSE', n: 'FTSE 100', r: 'UK' },
+    { s: '^SSMI', n: 'SMI', r: 'Svizzera' }, { s: '^N225', n: 'Nikkei 225', r: 'Asia' },
+    { s: '^HSI', n: 'Hang Seng', r: 'Asia' }, { s: '000001.SS', n: 'Shanghai Comp.', r: 'Asia' },
+    { s: 'EEM', n: 'Emergenti (EEM)', r: 'EM' },
+  ],
+  vol: [
+    { s: '^VIX', n: 'VIX (vol. S&P 500)' }, { s: '^VIX3M', n: 'VIX 3 mesi' }, { s: '^MOVE', n: 'MOVE (vol. Treasury)' },
+  ],
+  tassi: [
+    { s: '^IRX', n: 'Treasury 3 mesi', y: 1, m: 0.25 }, { s: '^FVX', n: 'Treasury 5 anni', y: 1, m: 5 },
+    { s: '^TNX', n: 'Treasury 10 anni', y: 1, m: 10 }, { s: '^TYX', n: 'Treasury 30 anni', y: 1, m: 30 },
+  ],
+  bond: [
+    { s: 'SHY', n: 'Treasury 1-3 anni' }, { s: 'IEF', n: 'Treasury 7-10 anni' }, { s: 'TLT', n: 'Treasury 20+ anni' },
+    { s: 'TIP', n: 'TIPS (inflation linked)' }, { s: 'LQD', n: 'Corporate Investment Grade' },
+    { s: 'HYG', n: 'High Yield USD' }, { s: 'EMB', n: 'Debito emergente USD' }, { s: 'BNDX', n: 'Aggregate ex-USA (hdg)' },
+  ],
+  fx: [
+    { s: 'EURUSD=X', n: 'EUR/USD', d: 4 }, { s: 'EURCHF=X', n: 'EUR/CHF', d: 4 }, { s: 'EURGBP=X', n: 'EUR/GBP', d: 4 },
+    { s: 'EURJPY=X', n: 'EUR/JPY', d: 2 }, { s: 'USDJPY=X', n: 'USD/JPY', d: 2 }, { s: 'USDCNY=X', n: 'USD/CNY', d: 4 },
+    { s: 'DX-Y.NYB', n: 'Dollar Index (DXY)', d: 2 },
+  ],
+  materie: [
+    { s: 'BZ=F', n: 'Petrolio Brent' }, { s: 'CL=F', n: 'Petrolio WTI' }, { s: 'NG=F', n: 'Gas naturale USA' },
+    { s: 'TTF=F', n: 'Gas TTF (Europa)' }, { s: 'GC=F', n: 'Oro' }, { s: 'SI=F', n: 'Argento' },
+    { s: 'HG=F', n: 'Rame' }, { s: 'ZW=F', n: 'Grano' },
+  ],
+  crypto: [ { s: 'BTC-USD', n: 'Bitcoin' }, { s: 'ETH-USD', n: 'Ethereum' } ],
+  settoriUS: [
+    { s: 'XLK', n: 'Tecnologia', c: 'cyc' }, { s: 'XLF', n: 'Finanziari', c: 'cyc' }, { s: 'XLV', n: 'Salute', c: 'def' },
+    { s: 'XLE', n: 'Energia', c: 'cyc' }, { s: 'XLI', n: 'Industriali', c: 'cyc' }, { s: 'XLY', n: 'Consumi discrezionali', c: 'cyc' },
+    { s: 'XLP', n: 'Beni di prima necessità', c: 'def' }, { s: 'XLU', n: 'Utility', c: 'def' }, { s: 'XLB', n: 'Materiali', c: 'cyc' },
+    { s: 'XLRE', n: 'Immobiliare', c: 'def' }, { s: 'XLC', n: 'Comunicazioni', c: 'cyc' },
+  ],
+  settoriEU: [
+    { s: 'EXV1.DE', n: 'Banche', c: 'cyc' }, { s: 'EXH5.DE', n: 'Assicurazioni', c: 'def' }, { s: 'EXH2.DE', n: 'Servizi finanziari', c: 'cyc' },
+    { s: 'EXV3.DE', n: 'Tecnologia', c: 'cyc' }, { s: 'EXV4.DE', n: 'Salute', c: 'def' }, { s: 'EXH1.DE', n: 'Petrolio & Gas', c: 'cyc' },
+    { s: 'EXH9.DE', n: 'Utility', c: 'def' }, { s: 'EXV5.DE', n: 'Auto & componenti', c: 'cyc' }, { s: 'EXH4.DE', n: 'Industriali', c: 'cyc' },
+    { s: 'EXV6.DE', n: 'Risorse di base', c: 'cyc' }, { s: 'EXV7.DE', n: 'Chimica', c: 'cyc' }, { s: 'EXV8.DE', n: 'Costruzioni', c: 'cyc' },
+    { s: 'EXH3.DE', n: 'Alimentari & bevande', c: 'def' }, { s: 'EXH7.DE', n: 'Beni per la persona', c: 'def' }, { s: 'EXH8.DE', n: 'Retail', c: 'cyc' },
+    { s: 'EXV2.DE', n: 'Telecomunicazioni', c: 'def' }, { s: 'EXV9.DE', n: 'Viaggi & tempo libero', c: 'cyc' }, { s: 'EXH6.DE', n: 'Media', c: 'cyc' },
+    { s: 'EXI5.DE', n: 'Immobiliare', c: 'def' },
+  ],
+  stili: [
+    { s: 'SPY', n: 'S&P 500 (cap weighted)' }, { s: 'RSP', n: 'S&P 500 equal weight' }, { s: 'QQQ', n: 'Nasdaq 100' },
+    { s: 'IWM', n: 'Small cap USA' }, { s: 'MTUM', n: 'Momentum' }, { s: 'QUAL', n: 'Quality' }, { s: 'VLUE', n: 'Value' },
+    { s: 'USMV', n: 'Minima volatilità' }, { s: 'IWF', n: 'Growth large cap' }, { s: 'IWD', n: 'Value large cap' },
+  ],
+  big: [
+    { s: 'NVDA', n: 'Nvidia' }, { s: 'MSFT', n: 'Microsoft' }, { s: 'AAPL', n: 'Apple' }, { s: 'AMZN', n: 'Amazon' },
+    { s: 'GOOGL', n: 'Alphabet' }, { s: 'META', n: 'Meta' }, { s: 'AVGO', n: 'Broadcom' }, { s: 'TSLA', n: 'Tesla' },
+    { s: 'JPM', n: 'JPMorgan' }, { s: 'LLY', n: 'Eli Lilly' }, { s: 'ASML.AS', n: 'ASML' }, { s: 'SAP.DE', n: 'SAP' },
+    { s: 'MC.PA', n: 'LVMH' }, { s: 'RACE.MI', n: 'Ferrari' }, { s: 'ISP.MI', n: 'Intesa Sanpaolo' }, { s: 'UCG.MI', n: 'UniCredit' },
+    { s: 'ENEL.MI', n: 'Enel' }, { s: 'ENI.MI', n: 'Eni' }, { s: 'STLAM.MI', n: 'Stellantis' }, { s: 'G.MI', n: 'Generali' },
+  ],
+};
+const GROUP_LABELS = { indici: 'Indici', vol: 'Volatilità', fx: 'Valute', materie: 'Materie prime', crypto: 'Crypto', stili: 'Stili & fattori', big: 'Big cap' };
+const ALL_ITEMS = Object.values(UNIVERSE).flat();
+const ITEM = Object.fromEntries(ALL_ITEMS.map(i => [i.s, i]));
+
+const ALLOCATION = [
+  { n: 'Azioni USA', s: 'SPY' }, { n: 'Azioni Europa', s: '^STOXX' }, { n: 'Azioni Italia', s: 'FTSEMIB.MI' },
+  { n: 'Azioni Giappone', s: '^N225' }, { n: 'Azioni emergenti', s: 'EEM' }, { n: 'Small cap USA', s: 'IWM' },
+  { n: 'Treasury lunghi', s: 'TLT' }, { n: 'Treasury medi', s: 'IEF' }, { n: 'Inflation linked', s: 'TIP' },
+  { n: 'Corporate IG', s: 'LQD' }, { n: 'High Yield', s: 'HYG' }, { n: 'Debito emergente', s: 'EMB' },
+  { n: 'Oro', s: 'GC=F' }, { n: 'Petrolio (Brent)', s: 'BZ=F' }, { n: 'Dollaro (DXY)', s: 'DX-Y.NYB' }, { n: 'Bitcoin', s: 'BTC-USD' },
+];
+const OVERVIEW_TILES = ['^GSPC', '^NDX', '^STOXX50E', 'FTSEMIB.MI', '^GDAXI', '^N225', '^VIX', '^TNX', 'EURUSD=X', 'GC=F', 'BZ=F', 'BTC-USD'];
+
+/* =========================================================
+   UTILITÀ
+   ========================================================= */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const NFC = {};
+const fmt = (v, d = 2) => { if (v == null || !isFinite(v)) return '—'; if (!NFC[d]) NFC[d] = new Intl.NumberFormat('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }); return NFC[d].format(v); };
+const fmtPct = (v, d = 2) => (v == null || !isFinite(v)) ? '—' : (v > 0 ? '+' : '') + fmt(v * 100, d) + '%';
+const fmtBp = v => (v == null || !isFinite(v)) ? '—' : (v > 0 ? '+' : '') + fmt(v, 0) + ' pb';
+const autoDec = v => { const a = Math.abs(v); return a >= 10000 ? 0 : a >= 1 ? 2 : 4; };
+const fmtPx = (v, item) => (v == null || !isFinite(v)) ? '—' : item && item.y ? fmt(v, 2) + '%' : fmt(v, item && item.d != null ? item.d : autoDec(v));
+const sgn = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const nameOf = s => (ITEM[s] && ITEM[s].n) || s;
+const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+const dayKey = ts => new Date(ts * 1000).toISOString().slice(0, 10);
+const avg = a => { const b = a.filter(x => x != null && isFinite(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
+const lastOf = a => { if (!a) return null; for (let i = a.length - 1; i >= 0; i--) if (a[i] != null && isFinite(a[i])) return a[i]; return null; };
+async function pool(items, n, fn) { const q = items.slice(); const w = Array(Math.min(n, q.length)).fill(0).map(async () => { while (q.length) { const it = q.shift(); await fn(it); } }); await Promise.all(w); }
+const timeAgo = ts => { if (!ts) return 'mai'; const s = Math.round((Date.now() - ts) / 1000); if (s < 60) return s + ' s fa'; if (s < 3600) return Math.round(s / 60) + ' min fa'; return Math.round(s / 3600) + ' h fa'; };
+const fmtTime = d => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const fmtDate = d => d.toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: '2-digit' });
+
+/* =========================================================
+   DATI: proxy CORS (Worker personale → proxy pubblici di riserva)
+   ========================================================= */
+const DEFAULT_SETTINGS = { proxy: '', usePublic: true, interval: 60, auto: true };
+const getSettings = () => ({ ...DEFAULT_SETTINGS, ...LS.get('mercati_settings', {}) });
+const PUBLIC_PROXIES = [
+  { n: 'allorigins', f: u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { n: 'codetabs', f: u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u) },
+  { n: 'corsproxy', f: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) },
+];
+const NET = { preferred: null, lastSource: '', ok: 0, fail: 0 };
+async function tFetch(url, ms = 13000) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try { return await fetch(url, { signal: c.signal }); } finally { clearTimeout(t); }
+}
+async function fetchVia(url, { type = 'json', direct = false } = {}) {
+  const st = getSettings();
+  const attempts = [];
+  if (direct) attempts.push({ n: 'diretto', u: url });
+  if (st.proxy && st.proxy.trim()) { const b = st.proxy.trim(); attempts.push({ n: 'Worker', u: (/[?&]url=$/.test(b) ? b : b + (b.includes('?') ? '&' : '?') + 'url=') + encodeURIComponent(url) }); }
+  if (st.usePublic) {
+    const order = PUBLIC_PROXIES.map((p, i) => i);
+    if (NET.preferred != null) { order.splice(order.indexOf(NET.preferred), 1); order.unshift(NET.preferred); }
+    order.forEach(i => attempts.push({ n: PUBLIC_PROXIES[i].n, u: PUBLIC_PROXIES[i].f(url), i }));
+  }
+  let lastErr = new Error('Nessuna fonte configurata');
+  for (const a of attempts) {
+    try {
+      const r = await tFetch(a.u);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const txt = await r.text();
+      const out = type === 'json' ? JSON.parse(txt) : txt;
+      if (type === 'json' && out && out.chart && out.chart.error && !out.chart.result) throw new Error('Yahoo: ' + (out.chart.error.description || 'errore'));
+      if (a.i != null) NET.preferred = a.i;
+      NET.lastSource = a.n; NET.ok++;
+      return out;
+    } catch (e) { lastErr = e; }
+  }
+  NET.fail++;
+  throw lastErr;
+}
+
+/* ---- Yahoo Finance ---- */
+function fromChart(res) {
+  const q = (res.indicators && res.indicators.quote && res.indicators.quote[0]) || {};
+  const meta = res.meta || {};
+  return { t: res.timestamp || [], c: q.close || [], prev: meta.chartPreviousClose != null ? meta.chartPreviousClose : meta.previousClose, meta };
+}
+function parseSpark(j) {
+  const out = {};
+  if (!j) return out;
+  if (j.spark && j.spark.result) {
+    j.spark.result.forEach(r => { const resp = r.response && r.response[0]; if (resp) out[r.symbol] = fromChart(resp); });
+    return out;
+  }
+  Object.keys(j).forEach(k => { const v = j[k]; if (v && Array.isArray(v.close)) out[k] = { t: v.timestamp || [], c: v.close, prev: v.chartPreviousClose != null ? v.chartPreviousClose : v.previousClose }; });
+  return out;
+}
+async function loadYahoo(symbols, range, interval) {
+  const result = {};
+  const batches = chunk(symbols, 20);
+  await pool(batches.map((b, i) => ({ b, i })), 2, async ({ b, i }) => {
+    const host = i % 2 ? 'query2' : 'query1';
+    try {
+      const url = `https://${host}.finance.yahoo.com/v8/finance/spark?symbols=${b.map(encodeURIComponent).join(',')}&range=${range}&interval=${interval}`;
+      Object.assign(result, parseSpark(await fetchVia(url)));
+    } catch (e) { /* passo al fallback simbolo per simbolo */ }
+    const missing = b.filter(s => !result[s] || !result[s].c || !result[s].c.length);
+    await pool(missing, 2, async s => {
+      try {
+        const j = await fetchVia(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${range}&interval=${interval}`);
+        const r = j.chart && j.chart.result && j.chart.result[0];
+        if (r) result[s] = fromChart(r);
+      } catch (e) {}
+    });
+  });
+  return result;
+}
+async function loadChart(symbol, range, interval) {
+  const j = await fetchVia(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`);
+  const r = j.chart && j.chart.result && j.chart.result[0];
+  if (!r) throw new Error('Nessun dato');
+  return fromChart(r);
+}
+async function searchYahoo(q) {
+  const j = await fetchVia(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&lang=it-IT`);
+  return (j.quotes || []).filter(x => x.symbol).map(x => ({ s: x.symbol, n: x.shortname || x.longname || x.symbol, ex: x.exchDisp || x.exchange || '', type: x.typeDisp || x.quoteType || '' }));
+}
+
+/* ---- Notizie (RSS) ---- */
+function parseRSS(xml) {
+  const d = new DOMParser().parseFromString(xml, 'text/xml');
+  const tx = (el, tag) => { const n = el.getElementsByTagName(tag)[0]; return n ? n.textContent.trim() : ''; };
+  return Array.from(d.getElementsByTagName('item')).map(it => {
+    let title = tx(it, 'title'); let source = tx(it, 'source');
+    if (!source && / - [^-]+$/.test(title)) { const p = title.lastIndexOf(' - '); source = title.slice(p + 3); title = title.slice(0, p); }
+    else if (source && title.endsWith(' - ' + source)) title = title.slice(0, -(source.length + 3));
+    const pd = tx(it, 'pubDate');
+    return { title, link: tx(it, 'link'), date: pd ? new Date(pd) : null, source };
+  }).filter(x => x.title);
+}
+const NEWS_FEEDS = [
+  { k: 'it', n: 'Mercati (IT)', u: 'https://news.google.com/rss/search?q=borsa+OR+mercati+finanziari+OR+spread+OR+Piazza+Affari+when:1d&hl=it&gl=IT&ceid=IT:it' },
+  { k: 'eco', n: 'Economia (IT)', u: 'https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=it&gl=IT&ceid=IT:it' },
+  { k: 'bc', n: 'Banche centrali', u: 'https://news.google.com/rss/search?q=Fed+OR+BCE+OR+Lagarde+OR+Powell+tassi+when:2d&hl=it&gl=IT&ceid=IT:it' },
+  { k: 'us', n: 'Wall Street (EN)', u: 'https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,%5EDJI&region=US&lang=en-US' },
+  { k: 'world', n: 'Global markets (EN)', u: 'https://news.google.com/rss/search?q=stock+market+OR+bond+yields+OR+treasuries+when:1d&hl=en-US&gl=US&ceid=US:en' },
+];
+async function loadNews(url) { return parseRSS(await fetchVia(url, { type: 'text' })); }
+const symbolNewsUrl = s => `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(s)}&region=US&lang=en-US`;
+
+/* ---- BCE: curva euro AAA e rendimenti decennali per Paese ---- */
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  const h = rows.shift() || [];
+  return rows.filter(r => r.length === h.length).map(r => Object.fromEntries(h.map((k, i) => [k, r[i]])));
+}
+const ECB_TENORS = [['3M', 'SR_3M', 0.25], ['2A', 'SR_2Y', 2], ['5A', 'SR_5Y', 5], ['10A', 'SR_10Y', 10], ['30A', 'SR_30Y', 30]];
+async function loadECB() {
+  const out = { curve: null, irs: null };
+  try {
+    const key = ECB_TENORS.map(t => t[1]).join('+');
+    const txt = await fetchVia(`https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.${key}?lastNObservations=25&format=csvdata`, { type: 'text', direct: true });
+    const rows = parseCSV(txt); const by = {};
+    rows.forEach(r => { const k = r.DATA_TYPE_FM; (by[k] = by[k] || []).push({ d: r.TIME_PERIOD, v: parseFloat(r.OBS_VALUE) }); });
+    Object.values(by).forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1));
+    out.curve = ECB_TENORS.map(([lab, code, m]) => { const a = by[code] || []; const l = a[a.length - 1]; const p = a.length > 1 ? a[a.length - 2] : null; const mAgo = a.length > 21 ? a[a.length - 22] : a[0]; return { lab, m, v: l ? l.v : null, d: l ? l.d : null, chg: l && p ? (l.v - p.v) * 100 : null, chgM: l && mAgo ? (l.v - mAgo.v) * 100 : null }; });
+  } catch (e) {}
+  try {
+    const txt = await fetchVia('https://data-api.ecb.europa.eu/service/data/IRS/M.IT+DE+FR+ES.L.L40.CI.0000.EUR.N.Z?lastNObservations=13&format=csvdata', { type: 'text', direct: true });
+    const rows = parseCSV(txt); const by = {};
+    rows.forEach(r => { (by[r.REF_AREA] = by[r.REF_AREA] || []).push({ d: r.TIME_PERIOD, v: parseFloat(r.OBS_VALUE) }); });
+    Object.values(by).forEach(a => a.sort((x, y) => x.d < y.d ? -1 : 1));
+    if (by.IT && by.DE) out.irs = by;
+  } catch (e) {}
+  return out;
+}
+
+/* =========================================================
+   ANALISI QUANTITATIVA
+   ========================================================= */
+function clean(t, c) { const T = [], C = []; for (let i = 0; i < (c || []).length; i++) { if (c[i] != null && isFinite(c[i]) && t[i] != null) { T.push(t[i]); C.push(c[i]); } } return { t: T, c: C }; }
+function sma(c, n) { if (!c || c.length < n) return null; let s = 0; for (let i = c.length - n; i < c.length; i++) s += c[i]; return s / n; }
+function smaSeries(c, n) { const o = Array(c.length).fill(null); let s = 0; for (let i = 0; i < c.length; i++) { s += c[i]; if (i >= n) s -= c[i - n]; if (i >= n - 1) o[i] = s / n; } return o; }
+function rsi(c, n = 14) {
+  if (!c || c.length < n + 1) return null;
+  let g = 0, l = 0;
+  for (let i = 1; i <= n; i++) { const d = c[i] - c[i - 1]; if (d > 0) g += d; else l -= d; }
+  g /= n; l /= n;
+  for (let i = n + 1; i < c.length; i++) { const d = c[i] - c[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; }
+  return l === 0 ? 100 : 100 - 100 / (1 + g / l);
+}
+function perfN(c, n) { if (!c || c.length <= n || n <= 0) return null; const b = c[c.length - 1 - n]; return b ? c[c.length - 1] / b - 1 : null; }
+function volat(c, n = 20) {
+  if (!c || c.length < n + 1) return null;
+  const r = []; for (let i = c.length - n; i < c.length; i++) r.push(Math.log(c[i] / c[i - 1]));
+  const m = r.reduce((s, x) => s + x, 0) / r.length; const v = r.reduce((s, x) => s + (x - m) ** 2, 0) / (r.length - 1);
+  return Math.sqrt(v) * Math.sqrt(252);
+}
+function computeMetrics(sym, intra, daily) {
+  const m = { sym, perf: {} };
+  if (intra) {
+    const cl = clean(intra.t, intra.c);
+    m.spark = cl.c; m.time = cl.t[cl.t.length - 1];
+    m.price = (intra.meta && intra.meta.regularMarketPrice) || lastOf(cl.c);
+    m.prev = intra.prev;
+  }
+  let dc = null, dt = null;
+  if (daily) { const cl = clean(daily.t, daily.c); dc = cl.c.slice(); dt = cl.t.slice(); }
+  if (m.price == null && dc && dc.length) { m.price = dc[dc.length - 1]; m.prev = dc[dc.length - 2]; m.time = dt[dt.length - 1]; }
+  if (m.price != null && m.prev) { m.chg = m.price - m.prev; m.chgPct = m.price / m.prev - 1; }
+  if (dc && dc.length > 5) {
+    if (m.price != null && m.time) {
+      const lastD = dayKey(dt[dt.length - 1]), liveD = dayKey(m.time);
+      if (liveD === lastD) dc[dc.length - 1] = m.price;
+      else if (liveD > lastD) { dc.push(m.price); dt.push(m.time); }
+    }
+    m.closes = dc; m.dates = dt;
+    const p = dc[dc.length - 1];
+    const yr = new Date().getUTCFullYear(); let yi = -1;
+    for (let i = dt.length - 1; i >= 0; i--) { if (new Date(dt[i] * 1000).getUTCFullYear() < yr) { yi = i; break; } }
+    const dN = n => dc.length > n ? p - dc[dc.length - 1 - n] : null;
+    m.diff = { w: dN(5), m: dN(21), m3: dN(63), m6: dN(126), y: dN(dc.length - 1), ytd: yi >= 0 ? p - dc[yi] : null };
+    m.perf = { w: perfN(dc, 5), m: perfN(dc, 21), m3: perfN(dc, 63), m6: perfN(dc, 126), y: perfN(dc, dc.length - 1), ytd: yi >= 0 ? p / dc[yi] - 1 : null };
+    m.sma20 = sma(dc, 20); m.sma50 = sma(dc, 50); m.sma200 = sma(dc, 200);
+    m.rsi = rsi(dc); m.vol = volat(dc);
+    m.hi = Math.max(...dc); m.lo = Math.min(...dc); m.dd = p / m.hi - 1;
+    if (m.sma50 && m.sma200) m.trend = p > m.sma50 && m.sma50 > m.sma200 ? 'up' : p < m.sma50 && m.sma50 < m.sma200 ? 'down' : 'side';
+    else if (m.sma50) m.trend = p > m.sma50 ? 'up' : 'down';
+  }
+  return m;
+}
+function ratioSeries(a, b) {
+  if (!a || !b || !a.closes || !b.closes) return null;
+  const mb = new Map(); b.dates.forEach((d, i) => mb.set(dayKey(d), b.closes[i]));
+  const r = []; a.dates.forEach((d, i) => { const v = mb.get(dayKey(d)); if (v) r.push(a.closes[i] / v); });
+  return r.length > 30 ? r : null;
+}
+const relPerf = (m, b, k) => (m && b && m.perf[k] != null && b.perf[k] != null) ? (1 + m.perf[k]) / (1 + b.perf[k]) - 1 : null;
+const TREND_LABEL = { up: 'Rialzista', down: 'Ribassista', side: 'Laterale' };
+
+function tacticalSignal(m, bench) {
+  if (!m || m.price == null || !m.closes) return null;
+  let s = 0;
+  if (m.sma200) s += m.price > m.sma200 ? 1 : -1;
+  if (m.sma50) s += m.price > m.sma50 ? 0.5 : -0.5;
+  const m3 = bench ? relPerf(m, bench, 'm3') : m.perf.m3;
+  const m1 = bench ? relPerf(m, bench, 'm') : m.perf.m;
+  if (m3 != null) s += m3 > 0 ? 0.75 : -0.75;
+  if (m1 != null) s += m1 > 0 ? 0.5 : -0.5;
+  if (m.rsi > 75) s -= 0.5; if (m.rsi < 25) s += 0.25;
+  const k = s >= 1.5 ? 'OW' : s <= -1.5 ? 'UW' : 'N';
+  return { k, s, label: k === 'OW' ? 'Sovrappesare' : k === 'UW' ? 'Sottopesare' : 'Neutrale' };
+}
+
+function computeRegime(M) {
+  const comps = [];
+  const add = (label, score, detail) => { if (score == null || !isFinite(score)) return; comps.push({ label, score: clamp(score, -1, 1), detail }); };
+  const spx = M['^GSPC'];
+  if (spx && spx.sma200) { const d = spx.price / spx.sma200 - 1; add('Trend S&P 500', d / 0.05, `${fmtPct(d, 1)} rispetto alla media a 200 giorni`); }
+  const vix = M['^VIX'];
+  if (vix && vix.price) { const v = vix.price; add('Volatilità implicita', v < 13 ? 1 : v < 16 ? 0.6 : v < 20 ? 0.1 : v < 25 ? -0.4 : v < 30 ? -0.8 : -1, `VIX a ${fmt(v, 1)}`); }
+  const v3 = M['^VIX3M'];
+  if (vix && v3 && vix.price && v3.price) { const r = vix.price / v3.price; add('Struttura a termine VIX', (0.93 - r) / 0.08, r > 1 ? `Invertita (${fmt(r, 2)}): stress di breve` : `In contango (${fmt(r, 2)}): nessuno stress`); }
+  const cr = ratioSeries(M['HYG'], M['IEF']);
+  if (cr) { const s50 = sma(cr, 50); const d = cr[cr.length - 1] / s50 - 1; add('Credito (HY vs Treasury)', d / 0.01, d >= 0 ? 'High yield più forte dei Treasury: spread stabili/in calo' : 'High yield più debole dei Treasury: spread in allargamento'); }
+  const sect = UNIVERSE.settoriUS.map(i => M[i.s]).filter(m => m && m.sma50);
+  if (sect.length >= 6) { const p = sect.filter(m => m.price > m.sma50).length / sect.length; add('Ampiezza di mercato', (p - 0.5) * 2, `${Math.round(p * 100)}% dei settori USA sopra la media a 50 giorni`); }
+  const cyc = avg(UNIVERSE.settoriUS.filter(i => i.c === 'cyc').map(i => M[i.s] && M[i.s].perf.m));
+  const def = avg(UNIVERSE.settoriUS.filter(i => i.c === 'def').map(i => M[i.s] && M[i.s].perf.m));
+  if (cyc != null && def != null) add('Ciclici vs difensivi', (cyc - def) / 0.03, `Ciclici ${fmtPct(cyc - def, 1)} vs difensivi a 1 mese`);
+  const hg = M['HG=F'], gc = M['GC=F'];
+  if (hg && gc && hg.perf.m != null && gc.perf.m != null) add('Rame / oro', (hg.perf.m - gc.perf.m) / 0.05, `Rame ${fmtPct(hg.perf.m, 1)} vs oro ${fmtPct(gc.perf.m, 1)} a 1 mese`);
+  const iwm = M['IWM'], spy = M['SPY'], rsp = M['RSP'];
+  if (iwm && spy && iwm.perf.m != null && spy.perf.m != null) add('Small vs large cap', (iwm.perf.m - spy.perf.m) / 0.03, `Small cap ${fmtPct(iwm.perf.m - spy.perf.m, 1)} vs S&P 500 a 1 mese`);
+  if (rsp && spy && rsp.perf.m3 != null && spy.perf.m3 != null) add('Partecipazione al rialzo', (rsp.perf.m3 - spy.perf.m3) / 0.03, `Equal weight ${fmtPct(rsp.perf.m3 - spy.perf.m3, 1)} vs cap weighted a 3 mesi`);
+  const dxy = M['DX-Y.NYB'];
+  if (dxy && dxy.perf.m != null) add('Dollaro', -dxy.perf.m / 0.02, `DXY ${fmtPct(dxy.perf.m, 1)} a 1 mese`);
+  const mv = M['^MOVE'];
+  if (mv && mv.price) add('Volatilità obbligazionaria', (105 - mv.price) / 25, `MOVE a ${fmt(mv.price, 0)}`);
+  if (!comps.length) return null;
+  const score = Math.round(avg(comps.map(c => c.score)) * 50 + 50);
+  const label = score >= 65 ? 'Risk-on' : score >= 55 ? 'Moderatamente positivo' : score > 45 ? 'Neutrale' : score > 35 ? 'Prudente' : 'Risk-off';
+  return { score, label, comps };
+}
+
+function buildAnalysis(M, regime, ecb) {
+  const has = s => M[s] && M[s].price != null;
+  const pc = s => has(s) && M[s].chgPct != null ? `${nameOf(s)} ${fmtPct(M[s].chgPct)}` : null;
+  const list = arr => arr.map(pc).filter(Boolean).join(', ');
+  const S = [];
+  const flags = [];
+
+  // Quadro
+  if (regime) {
+    const sorted = regime.comps.slice().sort((a, b) => b.score - a.score);
+    const pos = sorted.filter(c => c.score > 0.25).slice(0, 3).map(c => c.label.toLowerCase());
+    const neg = sorted.filter(c => c.score < -0.25).reverse().slice(0, 3).map(c => c.label.toLowerCase());
+    let t = `L'indicatore di regime è a ${regime.score}/100 (${regime.label}).`;
+    if (pos.length) t += ` A favore: ${pos.join(', ')}.`;
+    if (neg.length) t += ` Contro: ${neg.join(', ')}.`;
+    S.push({ t: 'Quadro generale', p: [t] });
+  }
+  // Azionario
+  {
+    const p = [];
+    const usA = avg(['^GSPC', '^NDX'].map(s => M[s] && M[s].chgPct)), euA = avg(['^STOXX50E', '^STOXX'].map(s => M[s] && M[s].chgPct));
+    const tone = v => v == null ? '' : v > 0.01 ? 'forte rialzo' : v > 0.002 ? 'rialzo' : v < -0.01 ? 'forte ribasso' : v < -0.002 ? 'ribasso' : 'seduta piatta';
+    if (usA != null) p.push(`USA in ${tone(usA)}: ${list(['^GSPC', '^NDX', '^DJI', '^RUT'])}.`);
+    if (euA != null) p.push(`Europa in ${tone(euA)}: ${list(['^STOXX50E', '^STOXX', 'FTSEMIB.MI', '^GDAXI', '^FCHI'])}.`);
+    const asia = list(['^N225', '^HSI', '000001.SS']); if (asia) p.push(`Asia: ${asia}.`);
+    const ytd = UNIVERSE.indici.map(i => M[i.s]).filter(m => m && m.perf.ytd != null).sort((a, b) => b.perf.ytd - a.perf.ytd);
+    if (ytd.length > 3) p.push(`Da inizio anno guida ${nameOf(ytd[0].sym)} (${fmtPct(ytd[0].perf.ytd, 1)}), ultimo ${nameOf(ytd[ytd.length - 1].sym)} (${fmtPct(ytd[ytd.length - 1].perf.ytd, 1)}).`);
+    const ftse = M['FTSEMIB.MI'], sx = M['^STOXX'];
+    const rel = relPerf(ftse, sx, 'm3'); if (rel != null) p.push(`Piazza Affari ${rel >= 0 ? 'sovraperforma' : 'sottoperforma'} l'Europa di ${fmt(Math.abs(rel) * 100, 1)} punti a 3 mesi.`);
+    if (p.length) S.push({ t: 'Azionario', p });
+  }
+  // Settori
+  {
+    const p = [];
+    const sec = (arr, lab) => {
+      const a = arr.map(i => ({ i, m: M[i.s] })).filter(x => x.m && x.m.chgPct != null).sort((x, y) => y.m.chgPct - x.m.chgPct);
+      if (a.length < 4) return;
+      const f = x => `${x.i.n} ${fmtPct(x.m.chgPct, 1)}`;
+      let t = `${lab}: oggi in testa ${f(a[0])} e ${f(a[1])}, in coda ${f(a[a.length - 1])} e ${f(a[a.length - 2])}.`;
+      const b = arr.map(i => ({ i, m: M[i.s] })).filter(x => x.m && x.m.perf.m != null).sort((x, y) => y.m.perf.m - x.m.perf.m);
+      if (b.length > 3) t += ` Sul mese guida ${b[0].i.n} (${fmtPct(b[0].m.perf.m, 1)}).`;
+      const c = avg(arr.filter(i => i.c === 'cyc').map(i => M[i.s] && M[i.s].perf.m)), d = avg(arr.filter(i => i.c === 'def').map(i => M[i.s] && M[i.s].perf.m));
+      if (c != null && d != null) t += ` Ciclici ${c - d >= 0 ? 'davanti' : 'dietro'} ai difensivi di ${fmt(Math.abs(c - d) * 100, 1)} punti a 1 mese: ${c - d > 0.01 ? 'rotazione pro-rischio' : c - d < -0.01 ? 'rotazione difensiva' : 'nessuna rotazione netta'}.`;
+      p.push(t);
+    };
+    sec(UNIVERSE.settoriUS, 'USA'); sec(UNIVERSE.settoriEU, 'Europa');
+    const g = M['IWF'], v = M['IWD'];
+    if (g && v && g.perf.m != null && v.perf.m != null) p.push(`Stile: growth ${fmtPct(g.perf.m, 1)} vs value ${fmtPct(v.perf.m, 1)} a 1 mese.`);
+    if (p.length) S.push({ t: 'Settori e stili', p });
+  }
+  // Tassi
+  {
+    const p = [];
+    const y = s => M[s] && M[s].price != null ? M[s] : null;
+    const t10 = y('^TNX'), t3m = y('^IRX'), t30 = y('^TYX'), t5 = y('^FVX');
+    if (t10) p.push(`Treasury 10 anni al ${fmt(t10.price, 2)}% (${fmtBp(t10.chg * 100)} oggi, ${fmtBp(t10.closes && t10.closes.length > 21 ? (t10.price - t10.closes[t10.closes.length - 22]) * 100 : null)} a 1 mese)${t30 ? `, 30 anni al ${fmt(t30.price, 2)}%` : ''}${t5 ? `, 5 anni al ${fmt(t5.price, 2)}%` : ''}.`);
+    if (t10 && t3m) { const sp = t10.price - t3m.price; p.push(`Curva USA 10A-3M ${sp < 0 ? 'invertita' : 'positiva'} a ${sp > 0 ? '+' : ''}${fmt(sp, 2)} pp.`); if (sp < 0) flags.push({ l: 'medio', t: `Curva USA 10A-3M invertita (${fmt(sp, 2)} pp): storicamente anticipa rallentamenti` }); }
+    if (ecb && ecb.curve) { const c10 = ecb.curve.find(c => c.lab === '10A'), c2 = ecb.curve.find(c => c.lab === '2A'); if (c10 && c10.v != null) p.push(`Area euro (curva AAA BCE): 10 anni al ${fmt(c10.v, 2)}%${c2 && c2.v != null ? `, 2 anni al ${fmt(c2.v, 2)}%, pendenza ${fmt(c10.v - c2.v, 2)} pp` : ''}.`); }
+    if (ecb && ecb.irs && ecb.irs.IT && ecb.irs.DE) { const it = ecb.irs.IT[ecb.irs.IT.length - 1], de = ecb.irs.DE[ecb.irs.DE.length - 1]; if (it && de) { const sp = (it.v - de.v) * 100; p.push(`Spread BTP-Bund (media mensile BCE, ${it.d}): ${fmt(sp, 0)} pb.`); if (sp > 200) flags.push({ l: 'medio', t: `Spread BTP-Bund sopra 200 pb (${fmt(sp, 0)})` }); } }
+    const hyg = M['HYG'], ief = M['IEF'], lqd = M['LQD'];
+    if (hyg && ief && hyg.perf.m != null) p.push(`Credito: High Yield ${fmtPct(hyg.perf.m, 1)}, IG ${fmtPct(lqd && lqd.perf.m, 1)}, Treasury 7-10A ${fmtPct(ief.perf.m, 1)} a 1 mese.`);
+    if (t10 && t10.chg != null && Math.abs(t10.chg) >= 0.08) flags.push({ l: 'medio', t: `Movimento ampio sul Treasury 10 anni (${fmtBp(t10.chg * 100)} in giornata)` });
+    if (p.length) S.push({ t: 'Tassi e obbligazioni', p });
+  }
+  // Valute e materie prime
+  {
+    const p = [];
+    const fx = ['EURUSD=X', 'EURCHF=X', 'USDJPY=X', 'DX-Y.NYB'].filter(has).map(s => `${nameOf(s).replace(' (DXY)', '')} ${fmtPx(M[s].price, ITEM[s])} (${fmtPct(M[s].chgPct)})`);
+    if (fx.length) p.push(`Valute: ${fx.join(', ')}.`);
+    const cm = ['GC=F', 'BZ=F', 'TTF=F', 'HG=F'].filter(has).map(s => `${nameOf(s)} ${fmtPx(M[s].price)} (${fmtPct(M[s].chgPct)})`);
+    if (cm.length) p.push(`Materie prime: ${cm.join(', ')}.`);
+    if (has('BTC-USD')) p.push(`Bitcoin a ${fmt(M['BTC-USD'].price, 0)} $ (${fmtPct(M['BTC-USD'].chgPct)}, ${fmtPct(M['BTC-USD'].perf.m, 1)} a 1 mese).`);
+    if (p.length) S.push({ t: 'Valute e materie prime', p });
+  }
+  // Rischi
+  const spx = M['^GSPC'], vix = M['^VIX'], v3 = M['^VIX3M'];
+  if (vix && vix.chgPct > 0.1) flags.push({ l: 'alto', t: `VIX in forte rialzo (${fmtPct(vix.chgPct, 1)}): cresce l'avversione al rischio` });
+  if (vix && vix.price > 25) flags.push({ l: 'alto', t: `VIX sopra 25 (${fmt(vix.price, 1)}): regime di alta volatilità` });
+  if (vix && v3 && vix.price > v3.price) flags.push({ l: 'alto', t: 'Struttura a termine del VIX invertita: tensione di breve periodo' });
+  if (spx && spx.sma200 && spx.price < spx.sma200) flags.push({ l: 'alto', t: 'S&P 500 sotto la media a 200 giorni: trend di lungo periodo compromesso' });
+  else if (spx && spx.sma50 && spx.price < spx.sma50) flags.push({ l: 'medio', t: 'S&P 500 sotto la media a 50 giorni: momentum di breve indebolito' });
+  if (spx && spx.dd < -0.1) flags.push({ l: 'alto', t: `S&P 500 in correzione (${fmtPct(spx.dd, 1)} dai massimi a 12 mesi)` });
+  if (spx && spx.rsi > 70) flags.push({ l: 'medio', t: `S&P 500 in ipercomprato (RSI ${fmt(spx.rsi, 0)}): rischio di consolidamento` });
+  if (spx && spx.rsi < 30) flags.push({ l: 'info', t: `S&P 500 in ipervenduto (RSI ${fmt(spx.rsi, 0)}): possibili rimbalzi tecnici` });
+  const brent = M['BZ=F']; if (brent && Math.abs(brent.chgPct) > 0.03) flags.push({ l: 'medio', t: `Petrolio Brent ${fmtPct(brent.chgPct, 1)} in giornata: attenzione a inflazione e settore energia` });
+  const dxy = M['DX-Y.NYB']; if (dxy && dxy.perf.m > 0.03) flags.push({ l: 'medio', t: `Dollaro in forte apprezzamento (${fmtPct(dxy.perf.m, 1)} a 1 mese): pressione su emergenti e materie prime` });
+  const cr = ratioSeries(M['HYG'], M['IEF']); if (cr) { const d = cr[cr.length - 1] / sma(cr, 50) - 1; if (d < -0.01) flags.push({ l: 'medio', t: 'Credito high yield in deterioramento rispetto ai Treasury' }); }
+  const rsp = M['RSP'], spy = M['SPY']; const conc = relPerf(rsp, spy, 'm3'); if (conc != null && conc < -0.04) flags.push({ l: 'medio', t: `Rialzo concentrato sulle mega cap: equal weight ${fmtPct(conc, 1)} vs indice a 3 mesi` });
+  const sect = UNIVERSE.settoriUS.map(i => M[i.s]).filter(m => m && m.sma50); if (sect.length > 6) { const p = sect.filter(m => m.price > m.sma50).length / sect.length; if (p < 0.3) flags.push({ l: 'medio', t: `Ampiezza debole: solo ${Math.round(p * 100)}% dei settori USA sopra la media a 50 giorni` }); }
+  const gold = M['GC=F']; if (gold && gold.chgPct > 0.02) flags.push({ l: 'info', t: `Oro ${fmtPct(gold.chgPct, 1)}: domanda di beni rifugio` });
+  if (!flags.length) flags.push({ l: 'ok', t: 'Nessun segnale di stress rilevante nei dati monitorati' });
+  const order = { alto: 0, medio: 1, info: 2, ok: 3 }; flags.sort((a, b) => order[a.l] - order[b.l]);
+
+  const alloc = ALLOCATION.map(a => ({ ...a, m: M[a.s], sig: tacticalSignal(M[a.s]) })).filter(a => a.m && a.m.price != null);
+  return { sections: S, flags, alloc };
+}
+
+function marketSessions() {
+  const now = new Date();
+  const mk = (n, tz, o, c, days = [1, 2, 3, 4, 5]) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false }).formatToParts(now).map(p => [p.type, p.value]));
+    const wd = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 }[parts.weekday];
+    const mins = parseInt(parts.hour) % 24 * 60 + parseInt(parts.minute);
+    const open = days.includes(wd) && mins >= o && mins < c;
+    const pre = days.includes(wd) && !open && mins >= o - 60 && mins < o;
+    return { n, st: open ? 'open' : pre ? 'pre' : 'closed', local: `${parts.hour}:${parts.minute}` };
+  };
+  return [mk('Milano', 'Europe/Rome', 540, 1050), mk('Francoforte', 'Europe/Berlin', 540, 1050), mk('Londra', 'Europe/London', 480, 990), mk('New York', 'America/New_York', 570, 960), mk('Tokyo', 'Asia/Tokyo', 540, 930), mk('Hong Kong', 'Asia/Hong_Kong', 570, 960)];
+}
+
+/* =========================================================
+   COMPONENTI GRAFICI (SVG, senza librerie)
+   ========================================================= */
+function Spark({ data, up, w = 70, h = 26 }) {
+  if (!data || data.length < 2) return <svg className="spark" width={w} height={h} />;
+  const mn = Math.min(...data), mx = Math.max(...data), r = mx - mn || 1;
+  const pts = data.map((v, i) => `${(i / (data.length - 1) * w).toFixed(1)},${(h - 2 - (v - mn) / r * (h - 4)).toFixed(1)}`).join(' ');
+  const col = up == null ? (data[data.length - 1] >= data[0] ? 'var(--up)' : 'var(--down)') : up ? 'var(--up)' : 'var(--down)';
+  return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"><polyline points={pts} fill="none" stroke={col} strokeWidth="1.5" strokeLinejoin="round" /></svg>;
+}
+
+function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline }) {
+  const [hover, setHover] = useState(null);
+  const ref = useRef(null);
+  const W = 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
+  if (!c || c.length < 2) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
+  const all = c.concat(...overlays.map(o => o.c.filter(v => v != null)), baseline != null ? [baseline] : []);
+  let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.06 || 1; mn -= pad; mx += pad;
+  const X = i => pl + i / (c.length - 1) * (W - pl - pr);
+  const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
+  const path = arr => { let d = '', on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1) + ' '; on = true; }); return d; };
+  const up = c[c.length - 1] >= (baseline != null ? baseline : c[0]);
+  const col = up ? '#22c55e' : '#ef4444';
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => mn + (mx - mn) * f);
+  const yf = yFmt || (v => fmt(v, autoDec(v)));
+  const xl = i => { const d = new Date(t[i] * 1000); return intraday ? d.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : fmtDate(d); };
+  const onMove = e => {
+    const r = ref.current.getBoundingClientRect();
+    const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W;
+    const i = Math.round(clamp((cx - pl) / (W - pl - pr), 0, 1) * (c.length - 1)); setHover(i);
+  };
+  const xIdx = [0, Math.floor(c.length / 3), Math.floor(2 * c.length / 3), c.length - 1];
+  return (
+    <div className="chartbox">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchMove={onMove} onTouchStart={onMove} onMouseLeave={() => setHover(null)}>
+        <defs><linearGradient id="gfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={col} stopOpacity="0.28" /><stop offset="100%" stopColor={col} stopOpacity="0" /></linearGradient></defs>
+        {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="#1f2b38" /><text x={W - pr + 6} y={Y(v) + 4} fill="#8796a5" fontSize="11">{yf(v)}</text></g>)}
+        {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="#8796a5" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
+        {baseline != null && <line x1={pl} x2={W - pr} y1={Y(baseline)} y2={Y(baseline)} stroke="#8796a5" strokeDasharray="3 4" />}
+        <path d={path(c) + `L${X(c.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z`} fill="url(#gfill)" />
+        <path d={path(c)} fill="none" stroke={col} strokeWidth="2" />
+        {overlays.map((o, i) => <path key={i} d={path(o.c)} fill="none" stroke={o.color} strokeWidth="1.4" />)}
+        {hover != null && <g><line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="#8796a5" strokeDasharray="2 3" /><circle cx={X(hover)} cy={Y(c[hover])} r="4" fill={col} /></g>}
+      </svg>
+      {hover != null && <div className="tip num">{xl(hover)} · <b>{yf(c[hover])}</b></div>}
+      {overlays.length > 0 && <div className="legend">{overlays.map((o, i) => <span key={i} style={{ color: o.color }}>{o.label}</span>)}</div>}
+    </div>
+  );
+}
+
+function Gauge({ score, label }) {
+  const W = 260, H = 150, cx = 130, cy = 130, R = 105;
+  const arc = (a0, a1) => { const p = a => [cx + R * Math.cos(Math.PI * (1 - a)), cy - R * Math.sin(Math.PI * (1 - a))]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`; };
+  const segs = [[0, 0.35, '#ef4444'], [0.35, 0.45, '#f97316'], [0.45, 0.55, '#8796a5'], [0.55, 0.65, '#84cc16'], [0.65, 1, '#22c55e']];
+  const a = Math.PI * (1 - score / 100);
+  const col = score >= 65 ? '#22c55e' : score >= 55 ? '#84cc16' : score > 45 ? '#8796a5' : score > 35 ? '#f97316' : '#ef4444';
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 300, display: 'block', margin: '0 auto' }}>
+      {segs.map((s, i) => <path key={i} d={arc(s[0] + 0.004, s[1] - 0.004)} stroke={s[2]} strokeWidth="14" fill="none" opacity="0.85" />)}
+      <line x1={cx} y1={cy} x2={cx + (R - 22) * Math.cos(a)} y2={cy - (R - 22) * Math.sin(a)} stroke="#e6edf3" strokeWidth="3" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="6" fill="#e6edf3" />
+      <text x={cx} y={cy - 34} textAnchor="middle" fill={col} fontSize="30" fontWeight="800">{score}</text>
+      <text x={cx} y={cy - 14} textAnchor="middle" fill="#e6edf3" fontSize="13" fontWeight="600">{label}</text>
+      <text x={18} y={H - 2} fill="#8796a5" fontSize="10">Risk-off</text><text x={W - 18} y={H - 2} fill="#8796a5" fontSize="10" textAnchor="end">Risk-on</text>
+    </svg>
+  );
+}
+
+function RRG({ points, onOpen }) {
+  const S = 340, P = 30;
+  const pts = points.filter(p => p.x != null && p.y != null);
+  if (pts.length < 3) return <div className="muted">Dati insufficienti</div>;
+  const mx = Math.max(0.02, ...pts.map(p => Math.abs(p.x))) * 1.15, my = Math.max(0.01, ...pts.map(p => Math.abs(p.y))) * 1.15;
+  const X = v => S / 2 + v / mx * (S / 2 - P), Y = v => S / 2 - v / my * (S / 2 - P);
+  const q = [['Leader', S - 8, 16, 'end', '#22c55e'], ['In indebolimento', S - 8, S - 8, 'end', '#f59e0b'], ['Ritardatari', 8, S - 8, 'start', '#ef4444'], ['In miglioramento', 8, 16, 'start', '#60a5fa']];
+  return (
+    <svg viewBox={`0 0 ${S} ${S}`} width="100%" style={{ maxWidth: 460, display: 'block', margin: '0 auto' }}>
+      <rect x={S / 2} y={0} width={S / 2} height={S / 2} fill="rgba(34,197,94,.06)" /><rect x={S / 2} y={S / 2} width={S / 2} height={S / 2} fill="rgba(245,158,11,.06)" />
+      <rect x={0} y={S / 2} width={S / 2} height={S / 2} fill="rgba(239,68,68,.06)" /><rect x={0} y={0} width={S / 2} height={S / 2} fill="rgba(96,165,250,.06)" />
+      <line x1={S / 2} x2={S / 2} y1={0} y2={S} stroke="#2a3a4b" /><line y1={S / 2} y2={S / 2} x1={0} x2={S} stroke="#2a3a4b" />
+      {q.map((a, i) => <text key={i} x={a[1]} y={a[2]} textAnchor={a[3]} fill={a[4]} fontSize="11" fontWeight="700">{a[0]}</text>)}
+      {pts.map((p, i) => { const col = p.x >= 0 && p.y >= 0 ? '#22c55e' : p.x >= 0 ? '#f59e0b' : p.y < 0 ? '#ef4444' : '#60a5fa'; return (
+        <g key={i} onClick={() => onOpen(p.s)} style={{ cursor: 'pointer' }}>
+          <circle cx={X(p.x)} cy={Y(p.y)} r="5" fill={col} />
+          <text x={X(p.x) + 7} y={Y(p.y) + 4} fill="#e6edf3" fontSize="10">{p.label}</text>
+        </g>); })}
+      <text x={S / 2} y={S - 2} textAnchor="middle" fill="#8796a5" fontSize="9.5">→ forza relativa 3 mesi</text>
+      <text x={6} y={S / 2 - 4} fill="#8796a5" fontSize="9.5">↑ momentum 1 mese</text>
+    </svg>
+  );
+}
+
+function YieldCurve({ series }) {
+  const W = 600, H = 220, pl = 34, pr = 14, pt = 14, pb = 26;
+  const all = series.flatMap(s => s.pts.map(p => p.v)).filter(v => v != null);
+  if (all.length < 2) return <div className="muted">Dati insufficienti</div>;
+  let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.15 || 0.5; mn -= pad; mx += pad;
+  const ms = [0.25, 2, 5, 10, 30];
+  const X = m => pl + Math.log(m / 0.2) / Math.log(32 / 0.2) * (W - pl - pr);
+  const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        {[0, 0.5, 1].map((f, i) => { const v = mn + (mx - mn) * f; return <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="#1f2b38" /><text x={2} y={Y(v) + 4} fill="#8796a5" fontSize="11">{fmt(v, 1)}%</text></g>; })}
+        {ms.map(m => <text key={m} x={X(m)} y={H - 8} textAnchor="middle" fill="#8796a5" fontSize="11">{m < 1 ? '3M' : m + 'A'}</text>)}
+        {series.map((s, k) => { const p = s.pts.filter(x => x.v != null); return <g key={k}>
+          <path d={p.map((x, i) => (i ? 'L' : 'M') + X(x.m) + ' ' + Y(x.v)).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" />
+          {p.map((x, i) => <g key={i}><circle cx={X(x.m)} cy={Y(x.v)} r="3.5" fill={s.color} /><text x={X(x.m)} y={Y(x.v) - 8} textAnchor="middle" fill={s.color} fontSize="10.5">{fmt(x.v, 2)}</text></g>)}
+        </g>; })}
+      </svg>
+      <div className="legend">{series.map((s, i) => <span key={i} style={{ color: s.color }}>{s.label}</span>)}</div>
+    </div>
+  );
+}
+
+const heatColor = v => { if (v == null) return '#1f2b38'; const a = clamp(Math.abs(v) / 0.025, 0.12, 1); return v >= 0 ? `rgba(22,163,74,${a})` : `rgba(220,38,38,${a})`; };
+
+/* =========================================================
+   UI DI BASE
+   ========================================================= */
+const PERF_OPTS = [['w', '1S'], ['m', '1M'], ['m3', '3M'], ['ytd', 'YTD'], ['y', '1A']];
+function Seg({ opts, val, set }) { return <div className="seg">{opts.map(([k, l]) => <button key={k} className={val === k ? 'on' : ''} onClick={() => set(k)}>{l}</button>)}</div>; }
+
+function Rows({ items, M, perfKey, onOpen, onRemove }) {
+  return (
+    <div className="rows">
+      <div className="row rowh"><div>Strumento</div><div></div><div>Ultimo</div><div>Oggi</div><div>{(PERF_OPTS.find(p => p[0] === perfKey) || [])[1]}</div></div>
+      {items.map(it => {
+        const m = M[it.s] || {};
+        const chgTxt = it.y ? fmtBp(m.chg != null ? m.chg * 100 : null) : fmtPct(m.chgPct);
+        const pv = it.y ? (m.diff ? m.diff[perfKey] : null) : (m.perf ? m.perf[perfKey] : null);
+        return (
+          <button key={it.s} className="row" onClick={() => onOpen(it.s)} onContextMenu={onRemove ? (e => { e.preventDefault(); onRemove(it.s); }) : undefined}>
+            <div style={{ minWidth: 0 }}><div className="nm">{it.n}</div><div className="sy">{it.s}{m.trend ? ' · ' + TREND_LABEL[m.trend] : ''}</div></div>
+            <Spark data={m.spark} up={m.chgPct == null ? null : m.chgPct >= 0} />
+            <div className="px">{fmtPx(m.price, it)}</div>
+            <div className={'pc ' + sgn(m.chg)}>{chgTxt}</div>
+            <div className={'pp ' + sgn(pv)}>{it.y ? fmtBp(pv != null ? pv * 100 : null) : fmtPct(pv, 1)}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Tile({ s, M, onOpen }) {
+  const it = ITEM[s] || { s, n: s }; const m = M[s] || {};
+  return (
+    <button className="tile" onClick={() => onOpen(s)}>
+      <div className="n">{it.n}</div>
+      <div className="p num">{fmtPx(m.price, it)}</div>
+      <div className={'c num ' + sgn(m.chg)}>{it.y ? fmtBp(m.chg != null ? m.chg * 100 : null) : fmtPct(m.chgPct)}</div>
+      <Spark data={m.spark} up={m.chgPct == null ? null : m.chgPct >= 0} w={130} h={24} />
+    </button>
+  );
+}
+
+/* =========================================================
+   SCHEDE
+   ========================================================= */
+function Panoramica({ M, regime, analysis, onOpen, copyForClaude }) {
+  return (
+    <div>
+      <div className="card">
+        <h3>Mercati principali</h3>
+        <div className="tiles">{OVERVIEW_TILES.map(s => <Tile key={s} s={s} M={M} onOpen={onOpen} />)}</div>
+      </div>
+      <div className="grid g3">
+        <div className="card brief">
+          <h3>Nota di mercato <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copyForClaude}>Copia per Claude</button></span></h3>
+          {analysis.sections.length ? analysis.sections.map((s, i) => <div key={i}><h4>{s.t}</h4>{s.p.map((p, j) => <p key={j}>{p}</p>)}</div>) : <p className="muted">In attesa dei dati…</p>}
+        </div>
+        <div>
+          <div className="card">
+            <h3>Regime di rischio</h3>
+            {regime ? <>
+              <Gauge score={regime.score} label={regime.label} />
+              <div style={{ marginTop: 8 }}>{regime.comps.map((c, i) => (
+                <div className="comp" key={i}>
+                  <div>{c.label}<small>{c.detail}</small></div>
+                  <div className="bar"><div style={{ left: c.score >= 0 ? '50%' : (50 + c.score * 50) + '%', width: Math.abs(c.score) * 50 + '%', background: c.score >= 0 ? 'var(--up)' : 'var(--down)' }} /></div>
+                </div>))}
+              </div>
+            </> : <p className="muted">In attesa dei dati storici…</p>}
+          </div>
+          <div className="card">
+            <h3>Da monitorare</h3>
+            {analysis.flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}
+          </div>
+        </div>
+      </div>
+      <div className="card">
+        <h3>Posizionamento tattico <span className="r muted" style={{ fontSize: 11 }}>segnali quantitativi trend + momentum</span></h3>
+        <div className="tbl-wrap">
+          <table className="t">
+            <thead><tr><th>Asset class</th><th>Oggi</th><th>1M</th><th>3M</th><th>YTD</th><th>Trend</th><th>Segnale</th></tr></thead>
+            <tbody>{analysis.alloc.map(a => (
+              <tr key={a.s} className="click" onClick={() => onOpen(a.s)}>
+                <td>{a.n}</td><td className={sgn(a.m.chgPct)}>{fmtPct(a.m.chgPct)}</td><td className={sgn(a.m.perf.m)}>{fmtPct(a.m.perf.m, 1)}</td>
+                <td className={sgn(a.m.perf.m3)}>{fmtPct(a.m.perf.m3, 1)}</td><td className={sgn(a.m.perf.ytd)}>{fmtPct(a.m.perf.ytd, 1)}</td>
+                <td>{a.m.trend ? TREND_LABEL[a.m.trend] : '—'}</td><td>{a.sig ? <span className={'badge b-' + a.sig.k}>{a.sig.label}</span> : '—'}</td>
+              </tr>))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Mercati({ M, onOpen }) {
+  const [g, setG] = useState('indici');
+  const [pk, setPk] = useState('ytd');
+  return (
+    <div className="card">
+      <Seg opts={Object.entries(GROUP_LABELS)} val={g} set={setG} />
+      <div style={{ margin: '10px 0 4px', display: 'flex', justifyContent: 'flex-end' }}><Seg opts={PERF_OPTS} val={pk} set={setPk} /></div>
+      <Rows items={UNIVERSE[g]} M={M} perfKey={pk} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function Settori({ M, onOpen }) {
+  const [area, setArea] = useState('US');
+  const [hk, setHk] = useState('d');
+  const items = area === 'US' ? UNIVERSE.settoriUS : UNIVERSE.settoriEU;
+  const bench = M[area === 'US' ? 'SPY' : '^STOXX'];
+  const val = (m) => !m ? null : hk === 'd' ? m.chgPct : m.perf[hk];
+  const rows = items.map(i => ({ i, m: M[i.s] || { perf: {} } }));
+  const rrg = rows.map(r => ({ s: r.i.s, label: r.i.n.split(' ')[0], x: relPerf(r.m, bench, 'm3'), y: relPerf(r.m, bench, 'm') }));
+  const cyc = avg(items.filter(i => i.c === 'cyc').map(i => M[i.s] && val(M[i.s])));
+  const def = avg(items.filter(i => i.c === 'def').map(i => M[i.s] && val(M[i.s])));
+  return (
+    <div>
+      <div className="card">
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <Seg opts={[['US', 'USA (S&P 500)'], ['EU', 'Europa (Stoxx 600)']]} val={area} set={setArea} />
+          <Seg opts={[['d', 'Oggi'], ['w', '1S'], ['m', '1M'], ['m3', '3M'], ['ytd', 'YTD']]} val={hk} set={setHk} />
+        </div>
+        <div className="heat" style={{ marginTop: 12 }}>
+          {rows.slice().sort((a, b) => (val(b.m) ?? -9) - (val(a.m) ?? -9)).map(r => (
+            <button key={r.i.s} style={{ background: heatColor(val(r.m) != null ? val(r.m) / (hk === 'd' ? 1 : hk === 'w' ? 2 : hk === 'm' ? 3 : 5) : null) }} onClick={() => onOpen(r.i.s)}>
+              <div className="hn">{r.i.n}</div><div className="hv num">{fmtPct(val(r.m), 1)}</div>
+            </button>))}
+        </div>
+        {cyc != null && def != null && <p className="muted" style={{ marginBottom: 0, fontSize: 12.5 }}>Ciclici (media) <b className={sgn(cyc)}>{fmtPct(cyc, 1)}</b> · Difensivi (media) <b className={sgn(def)}>{fmtPct(def, 1)}</b> · Differenza <b className={sgn(cyc - def)}>{fmtPct(cyc - def, 1)}</b></p>}
+      </div>
+      <div className="grid g2">
+        <div className="card">
+          <h3>Rotazione settoriale</h3>
+          <RRG points={rrg} onOpen={onOpen} />
+          <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>Asse X: performance relativa vs benchmark a 3 mesi. Asse Y: relativa a 1 mese. I settori ruotano in senso orario: In miglioramento → Leader → In indebolimento → Ritardatari.</p>
+        </div>
+        <div className="card">
+          <h3>Dettaglio</h3>
+          <div className="tbl-wrap"><table className="t">
+            <thead><tr><th>Settore</th><th>Oggi</th><th>1M</th><th>3M rel.</th><th>RSI</th><th>Segnale</th></tr></thead>
+            <tbody>{rows.map(r => { const sig = tacticalSignal(r.m.price != null ? r.m : null, bench); const rl = relPerf(r.m, bench, 'm3'); return (
+              <tr key={r.i.s} className="click" onClick={() => onOpen(r.i.s)}>
+                <td>{r.i.n}</td><td className={sgn(r.m.chgPct)}>{fmtPct(r.m.chgPct, 1)}</td><td className={sgn(r.m.perf.m)}>{fmtPct(r.m.perf.m, 1)}</td>
+                <td className={sgn(rl)}>{fmtPct(rl, 1)}</td><td>{fmt(r.m.rsi, 0)}</td><td>{sig ? <span className={'badge b-' + sig.k}>{sig.label}</span> : '—'}</td>
+              </tr>); })}
+            </tbody>
+          </table></div>
+        </div>
+      </div>
+      <div className="card">
+        <h3>Stili e fattori (USA)</h3>
+        <Rows items={UNIVERSE.stili} M={M} perfKey="m3" onOpen={onOpen} />
+      </div>
+    </div>
+  );
+}
+
+function Tassi({ M, ecb, onOpen }) {
+  const us = UNIVERSE.tassi.map(t => ({ m: t.m, v: M[t.s] && M[t.s].price }));
+  const usM = UNIVERSE.tassi.map(t => { const m = M[t.s]; return { m: t.m, v: m && m.closes && m.closes.length > 22 ? m.closes[m.closes.length - 22] : null }; });
+  const series = [{ label: 'Treasury USA (oggi)', color: '#60a5fa', pts: us }, { label: 'Treasury USA (1 mese fa)', color: '#3b5b85', pts: usM }];
+  if (ecb && ecb.curve) series.push({ label: 'Euro AAA (BCE)', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
+  const t10 = M['^TNX'], t3 = M['^IRX'];
+  const irs = ecb && ecb.irs;
+  return (
+    <div>
+      <div className="card">
+        <h3>Curve dei rendimenti</h3>
+        <YieldCurve series={series} />
+        <div className="stats">
+          <div className="stat"><div className="k">Spread USA 10A-3M</div><div className={'v num ' + (t10 && t3 && t10.price - t3.price < 0 ? 'down' : '')}>{t10 && t3 ? fmt(t10.price - t3.price, 2) + ' pp' : '—'}</div></div>
+          {ecb && ecb.curve && (() => { const a = ecb.curve.find(c => c.lab === '10A'), b = ecb.curve.find(c => c.lab === '2A'); return <div className="stat"><div className="k">Pendenza euro 10A-2A</div><div className="v num">{a && b && a.v != null && b.v != null ? fmt(a.v - b.v, 2) + ' pp' : '—'}</div></div>; })()}
+          <div className="stat"><div className="k">MOVE (vol. bond)</div><div className="v num">{fmt(M['^MOVE'] && M['^MOVE'].price, 0)}</div></div>
+          {ecb && ecb.curve && ecb.curve[0].d && <div className="stat"><div className="k">Dato BCE al</div><div className="v">{ecb.curve[0].d}</div></div>}
+        </div>
+      </div>
+      <div className="grid g2">
+        <div className="card">
+          <h3>Treasury USA</h3>
+          <Rows items={UNIVERSE.tassi} M={M} perfKey="m" onOpen={onOpen} />
+          {ecb && ecb.curve && <>
+            <h3 style={{ marginTop: 14 }}>Euro AAA (BCE, giornaliero)</h3>
+            <table className="t"><thead><tr><th>Scadenza</th><th>Rendimento</th><th>Var. g</th><th>Var. 1M</th></tr></thead>
+              <tbody>{ecb.curve.map(c => <tr key={c.lab}><td>{c.lab}</td><td>{fmt(c.v, 2)}%</td><td className={sgn(c.chg)}>{fmtBp(c.chg)}</td><td className={sgn(c.chgM)}>{fmtBp(c.chgM)}</td></tr>)}</tbody></table>
+          </>}
+        </div>
+        <div className="card">
+          <h3>Spread sovrani vs Bund (BCE, mensile)</h3>
+          {irs ? (() => {
+            const de = irs.DE; const mk = (c) => irs[c] ? irs[c].map((x, i) => de[i] ? (x.v - de[i].v) * 100 : null) : [];
+            const it = mk('IT'); const lastI = it.length - 1;
+            return <>
+              <LineChart t={de.map(x => Date.parse(x.d + '-15') / 1000)} c={it.map(v => v == null ? 0 : v)} overlays={[{ c: mk('FR'), color: '#60a5fa', label: 'Francia' }, { c: mk('ES'), color: '#f59e0b', label: 'Spagna' }]} height={200} yFmt={v => fmt(v, 0)} />
+              <table className="t" style={{ marginTop: 8 }}><thead><tr><th>Paese</th><th>10A</th><th>Spread</th><th>Var. 12M</th></tr></thead>
+                <tbody>{['IT', 'FR', 'ES', 'DE'].filter(c => irs[c]).map(c => { const a = irs[c]; const l = a[a.length - 1]; const sp = mk(c); return <tr key={c}><td>{{ IT: 'Italia (BTP)', FR: 'Francia', ES: 'Spagna', DE: 'Germania (Bund)' }[c]}</td><td>{fmt(l.v, 2)}%</td><td>{c === 'DE' ? '—' : fmt(sp[sp.length - 1], 0) + ' pb'}</td><td>{c === 'DE' ? fmtBp((l.v - a[0].v) * 100) : fmtBp(sp[sp.length - 1] - sp[0])}</td></tr>; })}</tbody></table>
+              <p className="muted" style={{ fontSize: 11.5 }}>Linea verde/rossa: spread BTP-Bund in pb. Ultimo mese: {irs.IT[lastI] && irs.IT[lastI].d}.</p>
+            </>;
+          })() : <p className="muted">Dati BCE non disponibili.</p>}
+        </div>
+      </div>
+      <div className="card">
+        <h3>ETF obbligazionari</h3>
+        <Rows items={UNIVERSE.bond} M={M} perfKey="m" onOpen={onOpen} />
+      </div>
+    </div>
+  );
+}
+
+function Watchlist({ M, wl, setWl, onOpen }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState([]); const [busy, setBusy] = useState(false); const [pk, setPk] = useState('m');
+  useEffect(() => {
+    if (q.trim().length < 2) { setRes([]); return; }
+    const t = setTimeout(async () => { setBusy(true); try { setRes(await searchYahoo(q.trim())); } catch (e) { setRes([]); } setBusy(false); }, 400);
+    return () => clearTimeout(t);
+  }, [q]);
+  const add = r => { if (!wl.find(x => x.s === r.s)) setWl([...wl, { s: r.s, n: r.n }]); setQ(''); setRes([]); };
+  const remove = s => { if (confirm('Rimuovere ' + s + ' dalla watchlist?')) setWl(wl.filter(x => x.s !== s)); };
+  return (
+    <div className="card">
+      <h3>La mia watchlist</h3>
+      <div className="srch">
+        <input placeholder="Cerca titolo, ETF, indice (es. Ferrari, VWCE, ENEL.MI)" value={q} onChange={e => setQ(e.target.value)} />
+        {(res.length > 0 || busy) && <div className="res">{busy && <div className="muted" style={{ padding: 10 }}>Ricerca…</div>}{res.map(r => <button key={r.s} onClick={() => add(r)}><b>{r.s}</b><span style={{ flex: 1 }}>{r.n}</span><span className="muted">{r.ex}</span></button>)}</div>}
+      </div>
+      <div style={{ margin: '10px 0 4px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <span className="muted" style={{ fontSize: 11.5 }}>Per rimuovere: apri il titolo e tocca ★ (su PC anche tasto destro)</span>
+        <Seg opts={PERF_OPTS} val={pk} set={setPk} />
+      </div>
+      {wl.length ? <Rows items={wl} M={M} perfKey={pk} onOpen={onOpen} onRemove={remove} /> : <p className="muted">Aggiungi i titoli che segui con la ricerca qui sopra.</p>}
+    </div>
+  );
+}
+
+function Notizie({ wl }) {
+  const feeds = NEWS_FEEDS.concat(wl.length ? [{ k: 'wl', n: 'Watchlist', u: symbolNewsUrl(wl.slice(0, 12).map(x => x.s).join(',')) }] : []);
+  const [k, setK] = useState('it'); const [items, setItems] = useState(null); const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    const f = feeds.find(x => x.k === k) || feeds[0]; setItems(null); setErr('');
+    try { const n = await loadNews(f.u); n.sort((a, b) => (b.date || 0) - (a.date || 0)); setItems(n.slice(0, 60)); } catch (e) { setErr('Notizie non raggiungibili: ' + e.message); setItems([]); }
+  }, [k, wl.length]);
+  useEffect(() => { load(); const t = setInterval(load, 600000); return () => clearInterval(t); }, [load]);
+  return (
+    <div className="card">
+      <h3>Notizie <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={load}>Aggiorna</button></span></h3>
+      <Seg opts={feeds.map(f => [f.k, f.n])} val={k} set={setK} />
+      {err && <div className="banner err">{err}</div>}
+      <div className="news" style={{ marginTop: 6 }}>
+        {items == null ? <p className="muted">Caricamento…</p> : items.map((n, i) => (
+          <a key={i} href={n.link} target="_blank" rel="noopener noreferrer"><div>{n.title}</div><div className="meta">{n.source}{n.date && !isNaN(n.date) ? ' · ' + n.date.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div></a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   DETTAGLIO STRUMENTO
+   ========================================================= */
+const RANGES = [['1G', '1d', '5m', true], ['5G', '5d', '15m', true], ['1M', '1mo', '1d'], ['6M', '6mo', '1d'], ['1A', '2y', '1d'], ['5A', '5y', '1wk'], ['Max', 'max', '1mo']];
+function Detail({ s, M, onClose, wl, setWl, toast }) {
+  const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: s };
+  const m = M[s] || { perf: {} };
+  const [rg, setRg] = useState('1A'); const [data, setData] = useState(null); const [err, setErr] = useState(''); const [news, setNews] = useState(null);
+  useEffect(() => {
+    const r = RANGES.find(x => x[0] === rg); setData(null); setErr('');
+    loadChart(s, r[1], r[2]).then(d => {
+      let cl = clean(d.t, d.c); let ov = [];
+      if (rg === '1A') {
+        const s50 = smaSeries(cl.c, 50), s200 = smaSeries(cl.c, 200); const k = Math.max(0, cl.c.length - 252);
+        ov = [{ c: s50.slice(k), color: '#f59e0b', label: 'Media 50 gg' }, { c: s200.slice(k), color: '#a78bfa', label: 'Media 200 gg' }];
+        cl = { t: cl.t.slice(k), c: cl.c.slice(k) };
+      }
+      setData({ ...cl, ov, prev: r[3] && rg === '1G' ? d.prev : null, meta: d.meta, intraday: !!r[3] });
+    }).catch(e => setErr(e.message));
+  }, [s, rg]);
+  useEffect(() => { loadNews(symbolNewsUrl(s)).then(n => setNews(n.slice(0, 8))).catch(() => setNews([])); }, [s]);
+  const inWl = wl.find(x => x.s === s);
+  const sig = tacticalSignal(m.price != null ? m : null);
+  const meta = (data && data.meta) || {};
+  const copy = () => {
+    const txt = `Analizza ${it.n} (${s}) come un analista di un grande asset manager.\nDati al ${new Date().toLocaleString('it-IT')}:\n- Prezzo: ${fmtPx(m.price, it)} (${fmtPct(m.chgPct)} oggi)\n- Performance: 1S ${fmtPct(m.perf.w)}, 1M ${fmtPct(m.perf.m)}, 3M ${fmtPct(m.perf.m3)}, 6M ${fmtPct(m.perf.m6)}, YTD ${fmtPct(m.perf.ytd)}, 1A ${fmtPct(m.perf.y)}\n- Medie: 50gg ${fmtPx(m.sma50, it)}, 200gg ${fmtPx(m.sma200, it)} → trend ${m.trend ? TREND_LABEL[m.trend] : 'n/d'}\n- RSI(14) ${fmt(m.rsi, 0)}, volatilità 20gg ${fmtPct(m.vol, 1)}, distanza dal massimo 12M ${fmtPct(m.dd, 1)}\n\nDammi: contesto e driver recenti, punti di forza/debolezza, livelli tecnici chiave, rischi e catalizzatori nei prossimi 3 mesi, e una valutazione complessiva (non consulenza personalizzata).`;
+    copyText(txt).then(() => toast('Copiato: incollalo in Claude'));
+  };
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="sh">
+          <div>
+            <h2>{it.n}</h2>
+            <div className="muted" style={{ fontSize: 12 }}>{s}{meta.exchangeName ? ' · ' + meta.exchangeName : ''}{meta.currency ? ' · ' + meta.currency : ''}</div>
+            <div style={{ marginTop: 6 }}><span className="big num">{fmtPx(m.price, it)}</span> <b className={'num ' + sgn(m.chg)} style={{ fontSize: 15 }}>{it.y ? fmtBp(m.chg != null ? m.chg * 100 : null) : `${m.chg != null ? (m.chg > 0 ? '+' : '') + fmt(m.chg, autoDec(m.price || 1)) : ''} (${fmtPct(m.chgPct)})`}</b></div>
+          </div>
+          <button className="iconbtn close" onClick={onClose}>✕</button>
+        </div>
+        <Seg opts={RANGES.map(r => [r[0], r[0]])} val={rg} set={setRg} />
+        {err ? <div className="banner err">Grafico non disponibile: {err}</div> : !data ? <p className="muted" style={{ padding: 40, textAlign: 'center' }}>Caricamento grafico…</p> :
+          <LineChart t={data.t} c={data.c} overlays={data.ov} intraday={data.intraday} baseline={data.prev} yFmt={it.y ? (v => fmt(v, 2) + '%') : undefined} />}
+        <div className="stats">
+          {[['1 settimana', 'w'], ['1 mese', 'm'], ['3 mesi', 'm3'], ['6 mesi', 'm6'], ['Da inizio anno', 'ytd'], ['12 mesi', 'y']].map(([k, key]) => { const raw = it.y ? (m.diff ? m.diff[key] : null) : m.perf[key]; return [k, it.y ? fmtBp(raw != null ? raw * 100 : null) : fmtPct(raw), raw]; }).map(([k, v, raw]) => <div className="stat" key={k}><div className="k">{k}</div><div className={'v num ' + sgn(raw)}>{v}</div></div>)}
+          <div className="stat"><div className="k">Trend</div><div className="v">{m.trend ? TREND_LABEL[m.trend] : '—'}</div></div>
+          <div className="stat"><div className="k">Segnale tattico</div><div className="v">{sig ? <span className={'badge b-' + sig.k}>{sig.label}</span> : '—'}</div></div>
+          <div className="stat"><div className="k">RSI (14)</div><div className={'v num ' + (m.rsi > 70 ? 'down' : m.rsi < 30 ? 'up' : '')}>{fmt(m.rsi, 0)}</div></div>
+          <div className="stat"><div className="k">Volatilità 20gg</div><div className="v num">{m.vol != null ? fmt(m.vol * 100, 1) + '%' : '—'}</div></div>
+          <div className="stat"><div className="k">Media 50 / 200</div><div className="v num" style={{ fontSize: 12.5 }}>{fmtPx(m.sma50, it)} / {fmtPx(m.sma200, it)}</div></div>
+          <div className="stat"><div className="k">Min / Max 12M</div><div className="v num" style={{ fontSize: 12.5 }}>{fmtPx(m.lo, it)} / {fmtPx(m.hi, it)}</div></div>
+          <div className="stat"><div className="k">Dal massimo</div><div className={'v num ' + sgn(m.dd)}>{fmtPct(m.dd, 1)}</div></div>
+          {meta.regularMarketVolume ? <div className="stat"><div className="k">Volume</div><div className="v num">{fmt(meta.regularMarketVolume, 0)}</div></div> : null}
+        </div>
+        <div className="btns" style={{ marginTop: 12 }}>
+          <button className="btn pri" onClick={() => { if (inWl) setWl(wl.filter(x => x.s !== s)); else setWl([...wl, { s, n: it.n }]); }}>{inWl ? '★ In watchlist' : '☆ Aggiungi a watchlist'}</button>
+          <button className="btn" onClick={copy}>Copia per Claude</button>
+          <a className="btn" href={`https://finance.yahoo.com/quote/${encodeURIComponent(s)}`} target="_blank" rel="noopener noreferrer">Yahoo Finance ↗</a>
+        </div>
+        <div className="card" style={{ marginTop: 14 }}>
+          <h3>Notizie</h3>
+          <div className="news">{news == null ? <p className="muted">Caricamento…</p> : news.length ? news.map((n, i) => <a key={i} href={n.link} target="_blank" rel="noopener noreferrer"><div>{n.title}</div><div className="meta">{n.source || 'Yahoo Finance'}{n.date && !isNaN(n.date) ? ' · ' + fmtDate(n.date) : ''}</div></a>) : <p className="muted">Nessuna notizia trovata.</p>}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   IMPOSTAZIONI E AGGIORNAMENTO APP
+   ========================================================= */
+function copyText(t) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+  return new Promise(res => { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) {} document.body.removeChild(ta); res(); });
+}
+const cmpVer = (a, b) => { const pa = a.split('.').map(Number), pb = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); } return 0; };
+async function checkRemoteVersion() {
+  if (location.protocol === 'file:') return null;
+  try { const r = await fetch(location.pathname + '?vcheck=' + Date.now(), { cache: 'no-store' }); const t = await r.text(); const m = t.match(/name="app-version" content="([^"]+)"/); return m ? m[1] : null; } catch (e) { return null; }
+}
+const hardReload = () => { location.href = location.pathname + '?v=' + Date.now(); };
+
+function Settings({ settings, setSettings, onClose, toast, onReload }) {
+  const [s, setS] = useState(settings); const [test, setTest] = useState(''); const [chk, setChk] = useState('');
+  const save = () => { setSettings(s); LS.set('mercati_settings', s); toast('Impostazioni salvate'); onClose(); onReload(); };
+  const doTest = async () => {
+    setTest('Test in corso…'); LS.set('mercati_settings', s);
+    try { const t0 = Date.now(); const j = await fetchVia('https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=1d&interval=5m'); const p = j.chart.result[0].meta.regularMarketPrice; setTest(`OK via ${NET.lastSource} in ${Date.now() - t0} ms · S&P 500 ${fmt(p, 2)}`); }
+    catch (e) { setTest('Errore: ' + e.message); }
+    LS.set('mercati_settings', settings);
+  };
+  const doCheck = async () => { setChk('Controllo…'); const v = await checkRemoteVersion(); if (!v) setChk('Impossibile verificare (app aperta in locale?)'); else if (cmpVer(v, APP_VERSION) > 0) { setChk('Nuova versione ' + v + ': aggiorno…'); setTimeout(hardReload, 600); } else setChk('Hai già l\'ultima versione (' + APP_VERSION + ')'); };
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="sh"><h2>Impostazioni</h2><button className="iconbtn close" onClick={onClose}>✕</button></div>
+        <label className="lbl">URL del tuo Worker Cloudflare (proxy dati, gratuito)</label>
+        <input placeholder="https://mercati-proxy.TUONOME.workers.dev" value={s.proxy} onChange={e => setS({ ...s, proxy: e.target.value })} />
+        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Va bene anche l'indirizzo del Worker di Listino (quello che finisce con ?url=). Senza Worker l'app usa proxy pubblici gratuiti (allorigins, codetabs, corsproxy), più lenti e a volte bloccati. Con il Worker i dati arrivano più veloci e affidabili, con cache di 30 secondi.</p>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={s.usePublic} onChange={e => setS({ ...s, usePublic: e.target.checked })} /> Usa i proxy pubblici come riserva</label>
+        <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={doTest}>Prova connessione</button></div>
+        {test && <p className="muted" style={{ fontSize: 12.5 }}>{test}</p>}
+        <label className="lbl">Aggiornamento automatico prezzi</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <select value={s.interval} onChange={e => setS({ ...s, interval: Number(e.target.value) })}>
+            {[[30, 'Ogni 30 secondi'], [60, 'Ogni minuto'], [120, 'Ogni 2 minuti'], [300, 'Ogni 5 minuti']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <select value={s.auto ? '1' : '0'} onChange={e => setS({ ...s, auto: e.target.value === '1' })}><option value="1">Attivo</option><option value="0">Solo manuale</option></select>
+        </div>
+        <p className="muted" style={{ fontSize: 12 }}>I prezzi si aggiornano solo quando l'app è aperta in primo piano. Storici e indicatori ogni 15 minuti, dati BCE ogni ora.</p>
+        <div className="btns" style={{ marginTop: 14 }}><button className="btn pri" onClick={save}>Salva</button></div>
+        <label className="lbl" style={{ marginTop: 20 }}>App</label>
+        <div className="btns"><button className="btn" onClick={doCheck}>Aggiorna app</button><button className="btn" onClick={() => { localStorage.removeItem('mercati_cache_v1'); hardReload(); }}>Svuota cache dati</button></div>
+        <p className="muted" style={{ fontSize: 12 }}>Versione {APP_VERSION}{chk ? ' · ' + chk : ''}</p>
+      </div>
+    </div>
+  );
+}
+
+function UpdateModal({ v, onLater }) {
+  return (
+    <div className="overlay" style={{ alignItems: 'center' }}>
+      <div className="sheet update-modal" style={{ maxWidth: 380, borderRadius: 18 }}>
+        <div style={{ fontSize: 38 }}>⬆️</div>
+        <div className="big">Nuova versione {v}</div>
+        <p className="muted">È disponibile un aggiornamento di Mercati (stai usando la {APP_VERSION}).</p>
+        <div className="btns" style={{ justifyContent: 'center' }}><button className="btn pri" onClick={hardReload}>Aggiorna ora</button><button className="btn" onClick={onLater}>Più tardi</button></div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================
+   APP
+   ========================================================= */
+const TABS = [['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['news', '☰', 'Notizie']];
+const DAILY_EVERY = 15 * 60 * 1000, ECB_EVERY = 60 * 60 * 1000;
+
+function App() {
+  const cache = useMemo(() => LS.get('mercati_cache_v1', {}), []);
+  const [settings, setSettings] = useState(getSettings);
+  const [tab, setTab] = useState(LS.get('mercati_tab', 'home'));
+  const [intra, setIntra] = useState(cache.intra || {});
+  const [daily, setDaily] = useState(cache.daily || {});
+  const [ecb, setEcb] = useState(cache.ecb || null);
+  const [ts, setTs] = useState({ i: cache.ti || 0, d: cache.td || 0, e: cache.te || 0 });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [wl, setWlState] = useState(LS.get('mercati_wl', [{ s: 'VWCE.DE', n: 'Vanguard FTSE All-World' }, { s: 'SWDA.MI', n: 'iShares Core MSCI World' }]));
+  const [detail, setDetail] = useState(null);
+  const [showSet, setShowSet] = useState(false);
+  const [update, setUpdate] = useState(null);
+  const [toastMsg, setToastMsg] = useState('');
+  const [, setTick] = useState(0);
+  const triedDaily = useRef(new Set(Object.keys(cache.daily || {})));
+  const busyRef = useRef(false); const tsRef = useRef(ts); tsRef.current = ts;
+  const setWl = v => { setWlState(v); LS.set('mercati_wl', v); };
+  const toast = m => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); };
+  useEffect(() => LS.set('mercati_tab', tab), [tab]);
+
+  const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s)))), [wl]);
+  const symRef = useRef(symbols); symRef.current = symbols;
+
+  const refresh = useCallback(async (force = false) => {
+    if (busyRef.current) return; busyRef.current = true; setBusy(true);
+    const now = Date.now(); const syms = symRef.current; const T = { ...tsRef.current };
+    let newIntra = null, newDaily = null, newEcb = null;
+    try {
+      const jobs = [loadYahoo(syms, '1d', '5m').then(r => { newIntra = r; })];
+      const missingDaily = syms.some(s => !triedDaily.current.has(s));
+      if (force || missingDaily || now - T.d > DAILY_EVERY) jobs.push(loadYahoo(syms, '1y', '1d').then(r => { newDaily = r; syms.forEach(x => triedDaily.current.add(x)); }));
+      if (force || now - T.e > ECB_EVERY) jobs.push(loadECB().then(r => { newEcb = r; }));
+      await Promise.all(jobs);
+      const got = newIntra ? Object.keys(newIntra).length : 0;
+      if (got === 0) throw new Error('nessun prezzo ricevuto');
+      setErr('');
+      setIntra(p => { const n = { ...p, ...newIntra }; return n; }); T.i = Date.now();
+      if (newDaily && Object.keys(newDaily).length) { setDaily(p => ({ ...p, ...newDaily })); T.d = Date.now(); }
+      if (newEcb && (newEcb.curve || newEcb.irs)) { setEcb(newEcb); T.e = Date.now(); }
+      setTs(T);
+    } catch (e) { setErr(e.message || String(e)); }
+    busyRef.current = false; setBusy(false);
+  }, []);
+
+  // salva cache locale per apertura istantanea
+  useEffect(() => { const t = setTimeout(() => LS.set('mercati_cache_v1', { intra, daily, ecb, ti: ts.i, td: ts.d, te: ts.e }), 1500); return () => clearTimeout(t); }, [intra, daily, ecb, ts]);
+
+  // ciclo di aggiornamento
+  const refreshRef = useRef(refresh); refreshRef.current = refresh;
+  useEffect(() => {
+    refreshRef.current();
+    const iv = setInterval(() => {
+      setTick(x => x + 1);
+      const st = getSettings();
+      if (document.visibilityState === 'visible' && st.auto && Date.now() - tsRef.current.i > st.interval * 1000) refreshRef.current();
+    }, 5000);
+    const vis = () => { if (document.visibilityState === 'visible' && Date.now() - tsRef.current.i > 30000) refreshRef.current(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  // nuovi titoli in watchlist → caricali subito
+  const prevWl = useRef(wl.length);
+  useEffect(() => { if (wl.length > prevWl.current) refreshRef.current(); prevWl.current = wl.length; }, [wl]);
+
+  // controllo nuova versione
+  useEffect(() => {
+    const chk = async () => { const v = await checkRemoteVersion(); if (v && cmpVer(v, APP_VERSION) > 0 && LS.get('mercati_skipver', '') !== v) setUpdate(v); };
+    chk(); const t = setInterval(chk, 10 * 60 * 1000); return () => clearInterval(t);
+  }, []);
+
+  const M = useMemo(() => { const o = {}; symbols.forEach(s => { if (intra[s] || daily[s]) o[s] = computeMetrics(s, intra[s], daily[s]); }); return o; }, [intra, daily, symbols]);
+  const regime = useMemo(() => computeRegime(M), [M]);
+  const analysis = useMemo(() => buildAnalysis(M, regime, ecb), [M, regime, ecb]);
+  const sessions = marketSessions();
+
+  const copyForClaude = () => {
+    const row = s => M[s] && M[s].price != null ? `| ${nameOf(s)} | ${fmtPx(M[s].price, ITEM[s])} | ${ITEM[s] && ITEM[s].y ? fmtBp(M[s].chg * 100) : fmtPct(M[s].chgPct)} | ${fmtPct(M[s].perf.m, 1)} | ${fmtPct(M[s].perf.ytd, 1)} |` : null;
+    const tbl = (title, arr) => { const r = arr.map(row).filter(Boolean); return r.length ? `\n### ${title}\n| Strumento | Ultimo | Oggi | 1M | YTD |\n|---|---|---|---|---|\n${r.join('\n')}\n` : ''; };
+    let t = `Agisci come chief investment strategist di un grande asset manager (stile BlackRock Investment Institute). Con i dati qui sotto (snapshot del ${new Date().toLocaleString('it-IT')}) scrivi una nota di mercato in italiano: 1) sintesi in 5 punti, 2) cosa sta guidando i mercati (macro, banche centrali, utili, geopolitica — cerca le notizie di oggi), 3) lettura di tassi, credito e valute, 4) rotazione settoriale, 5) rischi e catalizzatori della settimana, 6) posizionamento tattico per asset class (sovrappeso/neutrale/sottopeso) con motivazioni. Non è consulenza personalizzata.\n`;
+    if (regime) t += `\n### Regime di rischio: ${regime.score}/100 (${regime.label})\n${regime.comps.map(c => `- ${c.label}: ${fmt(c.score, 2)} (${c.detail})`).join('\n')}\n`;
+    t += tbl('Indici', UNIVERSE.indici.map(i => i.s)) + tbl('Volatilità e tassi', UNIVERSE.vol.concat(UNIVERSE.tassi).map(i => i.s)) + tbl('Obbligazionario (ETF)', UNIVERSE.bond.map(i => i.s)) + tbl('Valute', UNIVERSE.fx.map(i => i.s)) + tbl('Materie prime e crypto', UNIVERSE.materie.concat(UNIVERSE.crypto).map(i => i.s)) + tbl('Settori USA', UNIVERSE.settoriUS.map(i => i.s)) + tbl('Settori Europa', UNIVERSE.settoriEU.map(i => i.s)) + tbl('Stili', UNIVERSE.stili.map(i => i.s));
+    if (ecb && ecb.curve) t += `\n### Curva euro AAA (BCE)\n${ecb.curve.map(c => `- ${c.lab}: ${fmt(c.v, 2)}% (${fmtBp(c.chgM)} a 1 mese)`).join('\n')}\n`;
+    if (ecb && ecb.irs) { const it = ecb.irs.IT, de = ecb.irs.DE; t += `- Spread BTP-Bund (mensile ${it[it.length - 1].d}): ${fmt((it[it.length - 1].v - de[de.length - 1].v) * 100, 0)} pb\n`; }
+    t += `\n### Segnali di rischio rilevati\n${analysis.flags.map(f => `- [${f.l}] ${f.t}`).join('\n')}\n`;
+    copyText(t).then(() => toast('Snapshot copiato: incollalo in Claude'));
+  };
+
+  const age = Date.now() - ts.i;
+  const dotCls = err && !ts.i ? 'err' : err || age > Math.max(180000, settings.interval * 3000) ? 'warn' : ts.i ? 'ok' : '';
+  const noData = !Object.keys(intra).length;
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="hrow">
+          <div className="brand">Mercati<span>.</span></div>
+          <div className="status"><div className={'dot ' + dotCls} /><span>{ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'Worker' && NET.lastSource !== 'diretto' ? ' · ' + NET.lastSource : ''}</span></div>
+          <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
+          <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
+        </div>
+        <div className="sessions">{sessions.map(x => <span key={x.n} className={'chip ' + (x.st === 'open' ? 'open' : x.st === 'pre' ? 'pre' : '')}>{x.st === 'open' ? '●' : x.st === 'pre' ? '◐' : '○'} {x.n} {x.local}</span>)}</div>
+      </header>
+      <nav className="tabs">{TABS.map(([k, ic, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{ic}</b>{l}</button>)}</nav>
+
+      {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
+      {!err && noData && busy && <div className="banner">Primo caricamento dei mercati in corso (circa 10–20 secondi)…</div>}
+
+      {tab === 'home' && <Panoramica M={M} regime={regime} analysis={analysis} onOpen={setDetail} copyForClaude={copyForClaude} />}
+      {tab === 'mkt' && <Mercati M={M} onOpen={setDetail} />}
+      {tab === 'sect' && <Settori M={M} onOpen={setDetail} />}
+      {tab === 'rates' && <Tassi M={M} ecb={ecb} onOpen={setDetail} />}
+      {tab === 'wl' && <Watchlist M={M} wl={wl} setWl={setWl} onOpen={setDetail} />}
+      {tab === 'news' && <Notizie wl={wl} />}
+
+      <div className="foot">Dati: Yahoo Finance e Banca Centrale Europea · alcune borse con ritardo fino a 15–20 min · storici aggiornati {timeAgo(ts.d)}<br />Segnali quantitativi automatici a scopo informativo, non costituiscono consulenza finanziaria · v{APP_VERSION}</div>
+
+      {detail && <Detail s={detail} M={M} onClose={() => setDetail(null)} wl={wl} setWl={setWl} toast={toast} />}
+      {showSet && <Settings settings={settings} setSettings={setSettings} onClose={() => setShowSet(false)} toast={toast} onReload={() => refresh(true)} />}
+      {update && <UpdateModal v={update} onLater={() => { LS.set('mercati_skipver', update); setUpdate(null); }} />}
+      {toastMsg && <div className="toast">{toastMsg}</div>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
