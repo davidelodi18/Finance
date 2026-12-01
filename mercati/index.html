@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.3.0">
+<meta name="app-version" content="1.4.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,17 +12,26 @@
 <style>
 :root{
   --bg:#0b0f14;--panel:#111821;--panel2:#16202b;--border:#1f2b38;--text:#e6edf3;--muted:#8796a5;
-  --accent:#2dd4bf;--up:#22c55e;--down:#ef4444;--warn:#f59e0b;--blue:#60a5fa;
+  --accent:#2dd4bf;--onaccent:#04201c;--up:#22c55e;--down:#ef4444;--warn:#f59e0b;--blue:#60a5fa;
+  --grid:#1f2b38;--grid2:#2a3a4b;--hdr:rgba(11,15,20,.92);--nav:rgba(17,24,33,.97);--tip:rgba(17,24,33,.88);--shadow:none;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#f4f6f9;--panel:#ffffff;--panel2:#f1f4f8;--border:#e3e8ef;--text:#0f172a;--muted:#64748b;
+  --accent:#0d9488;--onaccent:#ffffff;--up:#15803d;--down:#dc2626;--warn:#b45309;--blue:#2563eb;
+  --grid:#e8edf3;--grid2:#cbd5e1;--hdr:rgba(244,246,249,.92);--nav:rgba(255,255,255,.97);--tip:rgba(255,255,255,.95);--shadow:0 1px 2px rgba(15,23,42,.05),0 4px 14px rgba(15,23,42,.04);
+  color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;font-feature-settings:"tnum" 1,"cv11" 1;transition:background .2s,color .2s}
 button{font:inherit;color:inherit;cursor:pointer}
 input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;width:100%}
 a{color:var(--accent);text-decoration:none}
 .num{font-variant-numeric:tabular-nums}
 .up{color:var(--up)}.down{color:var(--down)}.muted{color:var(--muted)}
 .app{max-width:1240px;margin:0 auto;padding:0 12px calc(84px + env(safe-area-inset-bottom))}
-header.top{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.92);backdrop-filter:blur(10px);margin:0 -12px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--border)}
+header.top{position:sticky;top:0;z-index:20;background:var(--hdr);backdrop-filter:blur(10px);margin:0 -12px;padding:calc(10px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--border)}
 .hrow{display:flex;align-items:center;gap:10px}
 .brand{font-weight:800;font-size:18px;letter-spacing:.3px}
 .brand span{color:var(--accent)}
@@ -37,7 +46,7 @@ header.top{position:sticky;top:0;z-index:20;background:rgba(11,15,20,.92);backdr
 .chip{white-space:nowrap;font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
 .chip.open{color:var(--up);border-color:rgba(34,197,94,.4)}
 .chip.pre{color:var(--warn);border-color:rgba(245,158,11,.4)}
-nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:rgba(17,24,33,.97);backdrop-filter:blur(10px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--nav);backdrop-filter:blur(10px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav.tabs button{background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);padding:4px 6px;min-width:52px}
 nav.tabs button b{font-size:18px;font-weight:400}
 nav.tabs button.on{color:var(--accent)}
@@ -50,7 +59,7 @@ nav.tabs button.on{color:var(--accent)}
 }
 .grid{display:grid;gap:12px}
 @media(min-width:900px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1.2fr 1fr}}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:12px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:12px;box-shadow:var(--shadow)}
 .card h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);display:flex;align-items:center;gap:8px}
 .card h3 .r{margin-left:auto;text-transform:none;letter-spacing:0}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -71,7 +80,7 @@ nav.tabs button.on{color:var(--accent)}
 .seg{display:flex;gap:4px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:3px;overflow-x:auto;scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
 .seg button{background:none;border:none;padding:6px 10px;border-radius:7px;font-size:12.5px;color:var(--muted);white-space:nowrap}
-.seg button.on{background:var(--accent);color:#04201c;font-weight:700}
+.seg button.on{background:var(--accent);color:var(--onaccent);font-weight:700}
 .brief p{margin:0 0 8px;line-height:1.5}
 .brief h4{margin:12px 0 4px;font-size:12.5px;color:var(--accent);text-transform:uppercase;letter-spacing:.6px}
 .brief h4:first-child{margin-top:0}
@@ -104,7 +113,7 @@ table.t tr.click{cursor:pointer}
 .bar>div{position:absolute;top:0;bottom:0}
 .bar:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted)}
 .btn{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px 12px;font-weight:600}
-.btn.pri{background:var(--accent);color:#04201c;border-color:var(--accent)}
+.btn.pri{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
 .overlay{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
 @media(min-width:760px){.overlay{align-items:center}}
@@ -122,13 +131,13 @@ table.t tr.click{cursor:pointer}
 .banner{margin-top:12px;padding:10px 12px;border-radius:11px;border:1px solid rgba(245,158,11,.4);background:rgba(245,158,11,.08);font-size:13px;line-height:1.45}
 .banner.err{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.08)}
 .foot{font-size:11.5px;color:var(--muted);text-align:center;margin:18px 0 6px;line-height:1.5}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--accent);color:#04201c;font-weight:700;padding:9px 16px;border-radius:999px;z-index:80;font-size:13px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom));background:var(--accent);color:var(--onaccent);font-weight:700;padding:9px 16px;border-radius:999px;z-index:80;font-size:13px}
 .srch{position:relative}
 .srch .res{position:absolute;left:0;right:0;top:44px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;z-index:10;max-height:300px;overflow:auto}
 .srch .res button{display:flex;width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--border);padding:9px 10px;gap:8px}
 .lbl{font-size:12px;color:var(--muted);margin:12px 0 5px;display:block}
 .chartbox{position:relative;margin-top:6px}
-.chartbox .tip{position:absolute;top:4px;left:6px;font-size:12px;background:rgba(17,24,33,.85);padding:3px 7px;border-radius:6px;pointer-events:none}
+.chartbox .tip{position:absolute;top:4px;left:6px;font-size:12px;background:var(--tip);border:1px solid var(--border);padding:3px 7px;border-radius:6px;pointer-events:none}
 .legend{display:flex;gap:12px;font-size:11.5px;color:var(--muted);margin-top:4px}
 .legend span:before{content:"";display:inline-block;width:10px;height:2px;margin-right:4px;vertical-align:middle;background:currentColor}
 .big{font-size:26px;font-weight:800}
@@ -136,7 +145,15 @@ table.t tr.click{cursor:pointer}
 @keyframes pulse{0%{background:rgba(45,212,191,.18)}100%{background:transparent}}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
+.fontpick{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fontpick button{background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:9px 10px;text-align:left}
+.fontpick button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.fontpick b{display:block;font-size:15px}.fontpick span{font-size:11.5px;color:var(--muted)}
 </style>
+<script>
+(function(){try{var s=JSON.parse(localStorage.getItem('mercati_settings')||'{}');var t=s.theme||'dark';if(t==='auto')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='light'?'#f4f6f9':'#0b0f14';}catch(e){}})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
@@ -145,7 +162,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -255,7 +272,33 @@ const fmtDate = d => d.toLocaleDateString('it-IT', { day: '2-digit', month: 'sho
 /* =========================================================
    DATI: proxy CORS (Worker personale → proxy pubblici di riserva)
    ========================================================= */
-const DEFAULT_SETTINGS = { proxy: '', usePublic: true, interval: 60, auto: true };
+const DEFAULT_SETTINGS = { proxy: '', usePublic: true, interval: 60, auto: true, theme: 'dark', font: 'Inter' };
+const FONTS = [
+  { k: 'Inter', d: 'Pulito e leggibile', g: 'Inter:wght@400;500;600;700;800' },
+  { k: 'Manrope', d: 'Moderno, geometrico', g: 'Manrope:wght@400;500;600;700;800' },
+  { k: 'Plus Jakarta Sans', d: 'Elegante, morbido', g: 'Plus+Jakarta+Sans:wght@400;500;600;700;800' },
+  { k: 'DM Sans', d: 'Essenziale', g: 'DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800' },
+  { k: 'Space Grotesk', d: 'Tecnico, da terminale', g: 'Space+Grotesk:wght@400;500;600;700' },
+  { k: 'IBM Plex Sans', d: 'Stile finanza/IBM', g: 'IBM+Plex+Sans:wght@400;500;600;700' },
+  { k: 'Sora', d: 'Futuristico', g: 'Sora:wght@400;500;600;700;800' },
+  { k: 'Sistema', d: 'Font del telefono (SF)', g: null },
+];
+const SYS_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+function applyLook(st) {
+  const root = document.documentElement;
+  let t = st.theme || 'dark';
+  if (t === 'auto') t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  root.dataset.theme = t;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = t === 'light' ? '#f4f6f9' : '#0b0f14';
+  const f = FONTS.find(x => x.k === st.font) || FONTS[0];
+  let link = document.getElementById('gfont');
+  if (f.g) {
+    if (!link) { link = document.createElement('link'); link.id = 'gfont'; link.rel = 'stylesheet'; document.head.appendChild(link); }
+    const href = 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap';
+    if (link.href !== href) link.href = href;
+    root.style.setProperty('--font', `"${f.k}",${SYS_FONT}`);
+  } else root.style.setProperty('--font', SYS_FONT);
+}
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...LS.get('mercati_settings', {}) });
 const PUBLIC_PROXIES = [
   { id: 'corsproxy', f: u => 'https://corsproxy.io/?url=' + encodeURIComponent(u) },
@@ -711,13 +754,13 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline
     <div className="chartbox">
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchMove={onMove} onTouchStart={onMove} onMouseLeave={() => setHover(null)}>
         <defs><linearGradient id="gfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={col} stopOpacity="0.28" /><stop offset="100%" stopColor={col} stopOpacity="0" /></linearGradient></defs>
-        {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="#1f2b38" /><text x={W - pr + 6} y={Y(v) + 4} fill="#8796a5" fontSize="11">{yf(v)}</text></g>)}
-        {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="#8796a5" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
-        {baseline != null && <line x1={pl} x2={W - pr} y1={Y(baseline)} y2={Y(baseline)} stroke="#8796a5" strokeDasharray="3 4" />}
+        {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={W - pr + 6} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{yf(v)}</text></g>)}
+        {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="var(--muted)" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
+        {baseline != null && <line x1={pl} x2={W - pr} y1={Y(baseline)} y2={Y(baseline)} stroke="var(--muted)" strokeDasharray="3 4" />}
         <path d={path(c) + `L${X(c.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z`} fill="url(#gfill)" />
         <path d={path(c)} fill="none" stroke={col} strokeWidth="2" />
         {overlays.map((o, i) => <path key={i} d={path(o.c)} fill="none" stroke={o.color} strokeWidth="1.4" />)}
-        {hover != null && <g><line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="#8796a5" strokeDasharray="2 3" /><circle cx={X(hover)} cy={Y(c[hover])} r="4" fill={col} /></g>}
+        {hover != null && <g><line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" /><circle cx={X(hover)} cy={Y(c[hover])} r="4" fill={col} /></g>}
       </svg>
       {hover != null && <div className="tip num">{xl(hover)} · <b>{yf(c[hover])}</b></div>}
       {overlays.length > 0 && <div className="legend">{overlays.map((o, i) => <span key={i} style={{ color: o.color }}>{o.label}</span>)}</div>}
@@ -726,19 +769,19 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, yFmt, baseline
 }
 
 function Gauge({ score, label }) {
-  const W = 260, H = 150, cx = 130, cy = 130, R = 105;
+  const W = 260, H = 192, cx = 130, cy = 126, R = 105;
   const arc = (a0, a1) => { const p = a => [cx + R * Math.cos(Math.PI * (1 - a)), cy - R * Math.sin(Math.PI * (1 - a))]; const [x0, y0] = p(a0), [x1, y1] = p(a1); return `M${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1}`; };
-  const segs = [[0, 0.35, '#ef4444'], [0.35, 0.45, '#f97316'], [0.45, 0.55, '#8796a5'], [0.55, 0.65, '#84cc16'], [0.65, 1, '#22c55e']];
+  const segs = [[0, 0.35, '#ef4444'], [0.35, 0.45, '#f97316'], [0.45, 0.55, '#94a3b8'], [0.55, 0.65, '#84cc16'], [0.65, 1, '#22c55e']];
   const a = Math.PI * (1 - score / 100);
-  const col = score >= 65 ? '#22c55e' : score >= 55 ? '#84cc16' : score > 45 ? '#8796a5' : score > 35 ? '#f97316' : '#ef4444';
+  const col = score >= 65 ? '#22c55e' : score >= 55 ? '#84cc16' : score > 45 ? 'var(--muted)' : score > 35 ? '#f97316' : '#ef4444';
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 300, display: 'block', margin: '0 auto' }}>
       {segs.map((s, i) => <path key={i} d={arc(s[0] + 0.004, s[1] - 0.004)} stroke={s[2]} strokeWidth="14" fill="none" opacity="0.85" />)}
-      <line x1={cx} y1={cy} x2={cx + (R - 22) * Math.cos(a)} y2={cy - (R - 22) * Math.sin(a)} stroke="#e6edf3" strokeWidth="3" strokeLinecap="round" />
-      <circle cx={cx} cy={cy} r="6" fill="#e6edf3" />
-      <text x={cx} y={cy - 34} textAnchor="middle" fill={col} fontSize="30" fontWeight="800">{score}</text>
-      <text x={cx} y={cy - 14} textAnchor="middle" fill="#e6edf3" fontSize="13" fontWeight="600">{label}</text>
-      <text x={18} y={H - 2} fill="#8796a5" fontSize="10">Risk-off</text><text x={W - 18} y={H - 2} fill="#8796a5" fontSize="10" textAnchor="end">Risk-on</text>
+      <line x1={cx} y1={cy} x2={cx + (R - 22) * Math.cos(a)} y2={cy - (R - 22) * Math.sin(a)} stroke="var(--text)" strokeWidth="3" strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r="6" fill="var(--text)" />
+      <text x={cx} y={cy + 40} textAnchor="middle" fill={col} fontSize="32" fontWeight="800">{score}</text>
+      <text x={cx} y={cy + 60} textAnchor="middle" fill="var(--text)" fontSize="13" fontWeight="600">{label}</text>
+      <text x={25} y={cy + 18} fill="var(--muted)" fontSize="10" textAnchor="middle">Risk-off</text><text x={W - 25} y={cy + 18} fill="var(--muted)" fontSize="10" textAnchor="middle">Risk-on</text>
     </svg>
   );
 }
@@ -754,15 +797,15 @@ function RRG({ points, onOpen }) {
     <svg viewBox={`0 0 ${S} ${S}`} width="100%" style={{ maxWidth: 460, display: 'block', margin: '0 auto' }}>
       <rect x={S / 2} y={0} width={S / 2} height={S / 2} fill="rgba(34,197,94,.06)" /><rect x={S / 2} y={S / 2} width={S / 2} height={S / 2} fill="rgba(245,158,11,.06)" />
       <rect x={0} y={S / 2} width={S / 2} height={S / 2} fill="rgba(239,68,68,.06)" /><rect x={0} y={0} width={S / 2} height={S / 2} fill="rgba(96,165,250,.06)" />
-      <line x1={S / 2} x2={S / 2} y1={0} y2={S} stroke="#2a3a4b" /><line y1={S / 2} y2={S / 2} x1={0} x2={S} stroke="#2a3a4b" />
+      <line x1={S / 2} x2={S / 2} y1={0} y2={S} stroke="var(--grid2)" /><line y1={S / 2} y2={S / 2} x1={0} x2={S} stroke="var(--grid2)" />
       {q.map((a, i) => <text key={i} x={a[1]} y={a[2]} textAnchor={a[3]} fill={a[4]} fontSize="11" fontWeight="700">{a[0]}</text>)}
       {pts.map((p, i) => { const col = p.x >= 0 && p.y >= 0 ? '#22c55e' : p.x >= 0 ? '#f59e0b' : p.y < 0 ? '#ef4444' : '#60a5fa'; return (
         <g key={i} onClick={() => onOpen(p.s)} style={{ cursor: 'pointer' }}>
           <circle cx={X(p.x)} cy={Y(p.y)} r="5" fill={col} />
-          <text x={X(p.x) + 7} y={Y(p.y) + 4} fill="#e6edf3" fontSize="10">{p.label}</text>
+          <text x={X(p.x) + 7} y={Y(p.y) + 4} fill="var(--text)" fontSize="10">{p.label}</text>
         </g>); })}
-      <text x={S / 2} y={S - 2} textAnchor="middle" fill="#8796a5" fontSize="9.5">→ forza relativa 3 mesi</text>
-      <text x={6} y={S / 2 - 4} fill="#8796a5" fontSize="9.5">↑ momentum 1 mese</text>
+      <text x={S / 2} y={S - 2} textAnchor="middle" fill="var(--muted)" fontSize="9.5">→ forza relativa 3 mesi</text>
+      <text x={6} y={S / 2 - 4} fill="var(--muted)" fontSize="9.5">↑ momentum 1 mese</text>
     </svg>
   );
 }
@@ -778,8 +821,8 @@ function YieldCurve({ series }) {
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
-        {[0, 0.5, 1].map((f, i) => { const v = mn + (mx - mn) * f; return <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="#1f2b38" /><text x={2} y={Y(v) + 4} fill="#8796a5" fontSize="11">{fmt(v, 1)}%</text></g>; })}
-        {ms.map(m => <text key={m} x={X(m)} y={H - 8} textAnchor="middle" fill="#8796a5" fontSize="11">{m < 1 ? '3M' : m + 'A'}</text>)}
+        {[0, 0.5, 1].map((f, i) => { const v = mn + (mx - mn) * f; return <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={2} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{fmt(v, 1)}%</text></g>; })}
+        {ms.map(m => <text key={m} x={X(m)} y={H - 8} textAnchor="middle" fill="var(--muted)" fontSize="11">{m < 1 ? '3M' : m + 'A'}</text>)}
         {series.map((s, k) => { const p = s.pts.filter(x => x.v != null); return <g key={k}>
           <path d={p.map((x, i) => (i ? 'L' : 'M') + X(x.m) + ' ' + Y(x.v)).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" />
           {p.map((x, i) => <g key={i}><circle cx={X(x.m)} cy={Y(x.v)} r="3.5" fill={s.color} /><text x={X(x.m)} y={Y(x.v) - 8} textAnchor="middle" fill={s.color} fontSize="10.5">{fmt(x.v, 2)}</text></g>)}
@@ -790,7 +833,7 @@ function YieldCurve({ series }) {
   );
 }
 
-const heatColor = v => { if (v == null) return '#1f2b38'; const a = clamp(Math.abs(v) / 0.025, 0.12, 1); return v >= 0 ? `rgba(22,163,74,${a})` : `rgba(220,38,38,${a})`; };
+const heatColor = v => { if (v == null) return 'var(--grid)'; const a = clamp(Math.abs(v) / 0.025, 0.12, 1); return v >= 0 ? `rgba(22,163,74,${a})` : `rgba(220,38,38,${a})`; };
 
 /* =========================================================
    UI DI BASE
@@ -952,7 +995,7 @@ function Settori({ M, onOpen }) {
 function Tassi({ M, ecb, onOpen }) {
   const us = UNIVERSE.tassi.map(t => ({ m: t.m, v: M[t.s] && M[t.s].price }));
   const usM = UNIVERSE.tassi.map(t => { const m = M[t.s]; return { m: t.m, v: m && m.closes && m.closes.length > 22 ? m.closes[m.closes.length - 22] : null }; });
-  const series = [{ label: 'Treasury USA (oggi)', color: '#60a5fa', pts: us }, { label: 'Treasury USA (1 mese fa)', color: '#3b5b85', pts: usM }];
+  const series = [{ label: 'Treasury USA (oggi)', color: '#60a5fa', pts: us }, { label: 'Treasury USA (1 mese fa)', color: '#7c93b3', pts: usM }];
   if (ecb && ecb.curve) series.push({ label: 'Euro AAA (BCE)', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
   const t10 = M['^TNX'], t3 = M['^IRX'];
   const irs = ecb && ecb.irs;
@@ -1130,6 +1173,7 @@ const hardReload = () => { location.href = location.pathname + '?v=' + Date.now(
 
 function Settings({ settings, setSettings, onClose, toast, onReload }) {
   const [s, setS] = useState(settings); const [test, setTest] = useState(''); const [chk, setChk] = useState('');
+  const setLook = patch => { setS(x => ({ ...x, ...patch })); const saved = { ...getSettings(), ...patch }; LS.set('mercati_settings', saved); setSettings(saved); };
   const save = () => { setSettings(s); LS.set('mercati_settings', s); toast('Impostazioni salvate'); onClose(); onReload(); };
   const doTest = async () => {
     setTest('Test in corso…'); LS.set('mercati_settings', s);
@@ -1142,6 +1186,14 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
     <div className="overlay" onClick={onClose}>
       <div className="sheet" onClick={e => e.stopPropagation()}>
         <div className="sh"><h2>Impostazioni</h2><button className="iconbtn close" onClick={onClose}>✕</button></div>
+        <label className="lbl" style={{ marginTop: 0 }}>Tema</label>
+        <Seg opts={[['dark', '☾ Scuro'], ['light', '☀︎ Chiaro'], ['auto', '◐ Automatico']]} val={s.theme} set={v => setLook({ theme: v })} />
+        <label className="lbl">Carattere</label>
+        <div className="fontpick">{FONTS.map(f => (
+          <button key={f.k} className={s.font === f.k ? 'on' : ''} onClick={() => setLook({ font: f.k })} style={{ fontFamily: f.g ? `"${f.k}",${SYS_FONT}` : SYS_FONT }}>
+            <b>{f.k} 7.344,73</b><span>{f.d}</span>
+          </button>))}
+        </div>
         <label className="lbl">URL del tuo Worker Cloudflare (proxy dati, gratuito)</label>
         <input placeholder="https://mercati-proxy.TUONOME.workers.dev" value={s.proxy} onChange={e => setS({ ...s, proxy: e.target.value })} />
         <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Se lasci vuoto, Mercati usa il Worker di Listino (se impostato) o quello di Rassegna. Senza Worker l'app usa proxy pubblici gratuiti (allorigins, codetabs, corsproxy), più lenti e a volte bloccati. Con il Worker i dati arrivano più veloci e affidabili, con cache di 30 secondi.</p>
@@ -1212,6 +1264,20 @@ function App() {
   const setWl = v => { setWlState(v); LS.set('mercati_wl', v); };
   const toast = m => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); };
   useEffect(() => LS.set('mercati_tab', tab), [tab]);
+  useEffect(() => {
+    applyLook(settings);
+    if (settings.theme !== 'auto') return;
+    const mq = window.matchMedia('(prefers-color-scheme: light)'); const h = () => applyLook(settings);
+    mq.addEventListener ? mq.addEventListener('change', h) : mq.addListener(h);
+    return () => { mq.removeEventListener ? mq.removeEventListener('change', h) : mq.removeListener(h); };
+  }, [settings.theme, settings.font]);
+  /* le anteprime dei caratteri in Impostazioni: li carico tutti solo quando apri il pannello */
+  useEffect(() => {
+    if (!showSet || document.getElementById('gfont-all')) return;
+    const l = document.createElement('link'); l.id = 'gfont-all'; l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?' + FONTS.filter(f => f.g).map(f => 'family=' + f.g.split(':')[0] + ':wght@700').join('&') + '&display=swap';
+    document.head.appendChild(l);
+  }, [showSet]);
 
   const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s)))), [wl]);
   const symRef = useRef(symbols); symRef.current = symbols;
