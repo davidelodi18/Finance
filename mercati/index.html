@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.9.0">
+<meta name="app-version" content="1.10.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -40,7 +40,11 @@ header.top{position:sticky;top:0;z-index:20;background:var(--hdr);backdrop-filte
 .brand{display:flex;align-items:center;gap:8px}
 .brand span{color:var(--accent)}
 .logo{width:28px;height:28px;border-radius:8px;flex-shrink:0;box-shadow:0 0 0 1px var(--border)}
-.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto}
+.status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto;min-width:0}
+.status span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status .dot{flex-shrink:0}
+.hrow .iconbtn{flex-shrink:0}
+@media(max-width:480px){.hrow{gap:7px}.brand{font-size:17px}}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .dot.ok{background:var(--up);box-shadow:0 0 8px var(--up)}.dot.warn{background:var(--warn)}.dot.err{background:var(--down)}
 .iconbtn{background:var(--panel2);border:1px solid var(--border);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;font-size:16px}
@@ -172,7 +176,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1349,10 +1353,69 @@ function FullChart({ head, render, onClose }) {
   );
 }
 
+/* RICERCA: titoli dell'app subito, poi tutti i mercati via Yahoo; ricorda le ultime aperte */
+const EXTRA_NAME = LS.get('mercati_names', {});
+const rememberName = (sym, n) => { if (n && n !== sym && !ITEM[sym] && !HOLD_NAME[sym]) { EXTRA_NAME[sym] = n; LS.set('mercati_names', EXTRA_NAME); } };
+const norm = x => (x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function SearchSheet({ wl, onPick, onClose }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const recent = LS.get('mercati_recent', []);
+  const inp = useRef(null);
+  useEffect(() => { setTimeout(() => inp.current && inp.current.focus(), 80); }, []);
+  const local = useMemo(() => {
+    const t = norm(q.trim()); if (t.length < 1) return [];
+    const pool = [];
+    ALL_ITEMS.forEach(i => pool.push({ s: i.s, n: i.n, ex: 'In app' }));
+    Object.entries(HOLD_NAME).forEach(([sym, n]) => pool.push({ s: sym, n, ex: 'Titolo di settore' }));
+    wl.forEach(w => pool.push({ s: w.s, n: w.n, ex: 'Watchlist' }));
+    const seen = new Set(); const out = [];
+    pool.forEach(x => { if (seen.has(x.s)) return; const a = norm(x.n), b = norm(x.s); const score = b === t ? 0 : b.startsWith(t) ? 1 : a.startsWith(t) ? 2 : a.includes(' ' + t) ? 3 : (a.includes(t) || b.includes(t)) ? 4 : 9; if (score < 9) { seen.add(x.s); out.push({ ...x, score }); } });
+    return out.sort((x, y) => x.score - y.score).slice(0, 8);
+  }, [q, wl]);
+  useEffect(() => {
+    const t = q.trim(); setErr('');
+    if (t.length < 2) { setRes([]); return; }
+    const h = setTimeout(async () => { setBusy(true); try { setRes(await searchYahoo(t)); } catch (e) { setRes([]); setErr('Ricerca online non disponibile al momento'); } setBusy(false); }, 350);
+    return () => clearTimeout(h);
+  }, [q]);
+  const localSet = new Set(local.map(x => x.s));
+  const remote = res.filter(r => !localSet.has(r.s));
+  const pick = r => {
+    rememberName(r.s, r.n);
+    LS.set('mercati_recent', [{ s: r.s, n: r.n }].concat(recent.filter(x => x.s !== r.s)).slice(0, 8));
+    onPick(r.s);
+  };
+  const first = local[0] || remote[0];
+  const Row = ({ r }) => (
+    <button className="row" style={{ gridTemplateColumns: '1fr auto' }} onClick={() => pick(r)}>
+      <div style={{ minWidth: 0 }}><div className="nm">{r.n}</div><div className="sy">{r.s}{r.type ? ' · ' + r.type : ''}</div></div>
+      <div className="muted" style={{ fontSize: 11.5, textAlign: 'right' }}>{r.ex}</div>
+    </button>);
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()} style={{ minHeight: '60vh' }}>
+        <div className="sh" style={{ alignItems: 'center' }}>
+          <input ref={inp} placeholder="Cerca titolo, ETF, indice, valuta… (es. Ferrari, VWCE, oro)" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && first) pick(first); if (e.key === 'Escape') onClose(); }} style={{ fontSize: 16 }} />
+          <button className="iconbtn close" onClick={onClose} aria-label="Chiudi ricerca">✕</button>
+        </div>
+        {!q.trim() && recent.length > 0 && <><h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '6px 0' }}>Aperti di recente</h3><div className="rows">{recent.map(r => <Row key={r.s} r={{ ...r, ex: '' }} />)}</div></>}
+        {!q.trim() && !recent.length && <p className="muted">Scrivi il nome o il simbolo: trovi i titoli già nell'app e tutti quelli quotati su Yahoo Finance (azioni, ETF, fondi, indici, valute, crypto).</p>}
+        {local.length > 0 && <><h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '8px 0 2px' }}>Nell'app</h3><div className="rows">{local.map(r => <Row key={r.s} r={r} />)}</div></>}
+        {q.trim().length >= 2 && (busy || remote.length > 0) && <h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '12px 0 2px' }}>Tutti i mercati {busy && <span style={{ textTransform: 'none', letterSpacing: 0 }}>· ricerca…</span>}</h3>}
+        {remote.length > 0 && <div className="rows">{remote.map(r => <Row key={r.s} r={r} />)}</div>}
+        {q.trim().length >= 2 && !busy && !remote.length && !local.length && <p className="muted">{err || 'Nessun risultato. Prova con il simbolo (es. ENI.MI) o il nome in inglese.'}</p>}
+      </div>
+    </div>
+  );
+}
+
 const RANGES = [['1G', '1d', '5m', true], ['5G', '5d', '15m', true], ['1M', '1mo', '1d'], ['6M', '6mo', '1d'], ['1A', '2y', '1d'], ['5A', '5y', '1wk'], ['Max', 'max', '1mo']];
 function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
-  const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: HOLD_NAME[s] || s };
-  const m = M[s] || { perf: {} };
+  const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: HOLD_NAME[s] || EXTRA_NAME[s] || s };
+  /* titolo non monitorato dall'app (es. trovato con la ricerca): calcolo gli indicatori qui */
+  const [own, setOwn] = useState(null);
+  useEffect(() => { if (!M[s] || M[s].price == null) loadChart(s, '1y', '1d').then(d => setOwn(computeMetrics(s, null, d))).catch(() => {}); }, [s]);
+  const m = (M[s] && M[s].price != null ? M[s] : own) || { perf: {} };
   const [mode, setModeS] = useState(LS.get('mercati_chartmode', 'line'));
   const setMode = v => { setModeS(v); LS.set('mercati_chartmode', v); };
   const [rg, setRg] = useState('1A'); const [data, setData] = useState(null); const [win, setWin] = useState(null); const [err, setErr] = useState(''); const [news, setNews] = useState(null);
@@ -1531,6 +1594,7 @@ function App() {
   const [wl, setWlState] = useState(LS.get('mercati_wl', [{ s: 'VWCE.DE', n: 'Vanguard FTSE All-World' }, { s: 'SWDA.MI', n: 'iShares Core MSCI World' }]));
   const [detail, setDetail] = useState(null);
   const [showSet, setShowSet] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const [update, setUpdate] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
   const [, setTick] = useState(0);
@@ -1663,6 +1727,7 @@ function App() {
         <div className="hrow">
           <div className="brand"><svg className="logo" viewBox="0 0 110 110" aria-hidden="true"><rect width="110" height="110" rx="24" fill="#ffffff" /><rect x="18" y="68" width="14" height="18" rx="3" fill="#0d9488" /><rect x="38" y="56" width="14" height="30" rx="3" fill="#0d9488" /><rect x="58" y="60" width="14" height="26" rx="3" fill="#0d9488" /><rect x="78" y="40" width="14" height="46" rx="3" fill="#0d9488" /><polyline points="22,58 44,46 64,50 85,28" fill="none" stroke="#0f172a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="85" cy="28" r="6" fill="#0f172a" /></svg>Mercati</div>
           <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'diretto' ? ' · ' + (NET.lastSource === 'Worker' ? workerName().replace('Worker ', 'W. ') : NET.lastSource) : ''}</span></div>
+          <button className="iconbtn" onClick={() => setShowSearch(true)} title="Cerca" aria-label="Cerca titoli"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg></button>
           <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
           <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
         </div>
@@ -1683,6 +1748,7 @@ function App() {
       <div className="foot">Dati: Yahoo Finance e Banca Centrale Europea · alcune borse con ritardo fino a 15–20 min · storici aggiornati {timeAgo(ts.d)}<br />Segnali quantitativi automatici a scopo informativo, non costituiscono consulenza finanziaria · v{APP_VERSION}</div>
 
       {detail && <Detail key={detail} s={detail} M={M} onClose={() => setDetail(null)} wl={wl} setWl={setWl} toast={toast} onOpen={setDetail} />}
+      {showSearch && <SearchSheet wl={wl} onClose={() => setShowSearch(false)} onPick={sym => { setShowSearch(false); setDetail(sym); }} />}
       {showSet && <Settings settings={settings} setSettings={setSettings} onClose={() => setShowSet(false)} toast={toast} onReload={() => refresh(true)} />}
       {update && <UpdateModal v={update} onLater={() => { LS.set('mercati_skipver', update); setUpdate(null); }} />}
       {toastMsg && <div className="toast">{toastMsg}</div>}
