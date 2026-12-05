@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.11.0">
+<meta name="app-version" content="1.12.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -123,6 +123,7 @@ table.t tr.click{cursor:pointer}
 .comp small{display:block;color:var(--muted);font-size:11.5px}
 .bar{height:8px;background:var(--panel2);border-radius:4px;position:relative;overflow:hidden}
 .bar>div{position:absolute;top:0;bottom:0}
+.bar.nz:after{display:none}
 .bar:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted)}
 .btn{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px 12px;font-weight:600}
 .btn.pri{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
@@ -179,7 +180,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1749,6 +1750,231 @@ function pfPerf(prezzi, giorni, ytd) {
   return base ? last.p / base.p - 1 : null;
 }
 
+/* ---- analisi avanzate del portafoglio ---- */
+/* ripartizione di ogni riferimento in azioni / obbligazioni / alternativi / liquidità */
+const PF_SPLIT = { URTH: [1, 0, 0, 0], 'VWCE.DE': [1, 0, 0, 0], SPY: [1, 0, 0, 0], QQQ: [1, 0, 0, 0], '^STOXX': [1, 0, 0, 0], 'FTSEMIB.MI': [1, 0, 0, 0], EEM: [1, 0, 0, 0], ICLN: [1, 0, 0, 0],
+  AOA: [0.8, 0.2, 0, 0], AOR: [0.6, 0.4, 0, 0], AOK: [0.3, 0.7, 0, 0], BNDX: [0, 1, 0, 0], IEF: [0, 1, 0, 0], LQD: [0, 1, 0, 0], HYG: [0, 1, 0, 0], SHY: [0, 0, 0, 1], PSP: [0, 0, 1, 0], 'GC=F': [0, 0, 1, 0], '': [0, 0, 0, 1] };
+const PF_CL = ['Azioni', 'Obbligazioni', 'Alternativi', 'Liquidità / altro'];
+/* ipotesi di lungo periodo per classe (annue, nominali, in euro): rendimento atteso e volatilità */
+const PF_MU = [0.07, 0.03, 0.08, 0.02], PF_SIG = [0.16, 0.05, 0.20, 0.01];
+const PF_RHO = [[1, 0.2, 0.7, 0], [0.2, 1, 0.2, 0], [0.7, 0.2, 1, 0], [0, 0, 0, 1]];
+/* aree geografiche e quota in dollari stimate per riferimento */
+const PF_GEO = {
+  URTH: { USA: .72, Europa: .14, Giappone: .06, Altro: .08, usd: .72 }, 'VWCE.DE': { USA: .63, Europa: .13, Giappone: .05, Emergenti: .10, Altro: .09, usd: .63 },
+  SPY: { USA: 1, usd: 1 }, QQQ: { USA: 1, usd: 1 }, ICLN: { USA: .45, Europa: .30, Emergenti: .15, Altro: .10, usd: .45 },
+  '^STOXX': { Europa: 1, usd: 0 }, 'FTSEMIB.MI': { Italia: 1, usd: 0 }, EEM: { Emergenti: 1, usd: 0, alt: 1 },
+  AOA: { USA: .50, Europa: .25, Giappone: .05, Emergenti: .08, Altro: .12, usd: .40 }, AOR: { USA: .45, Europa: .30, Giappone: .05, Emergenti: .06, Altro: .14, usd: .30 },
+  AOK: { USA: .40, Europa: .38, Giappone: .05, Emergenti: .04, Altro: .13, usd: .15 },
+  BNDX: { Europa: .50, Giappone: .15, Altro: .35, usd: 0 }, IEF: { USA: 1, usd: 1 }, LQD: { USA: 1, usd: 1 }, HYG: { USA: 1, usd: 1 }, SHY: { USA: 1, usd: 1 },
+  PSP: { USA: .55, Europa: .35, Altro: .10, usd: .55 }, 'GC=F': { Altro: 1, usd: 1 }, '': { Italia: 1, usd: 0 },
+};
+const PF_CFG0 = { mensile: 600, anni: 15, aliquota: 33, target: [70, 20, 10, 0], soglia: 5 };
+const pfCfgGet = () => ({ ...PF_CFG0, ...LS.get('mercati_pf_cfg', {}) });
+function pfSplitOf(x) { if (x.tipo === 'Private equity') return [0, 0, 1, 0]; return PF_SPLIT[x.px] || PF_SPLIT['']; }
+function pfWeights(rows, tot) { const w = [0, 0, 0, 0]; rows.forEach(x => { const s = pfSplitOf(x); s.forEach((v, i) => { w[i] += v * (x.valore || 0) / (tot || 1); }); }); return w; }
+function pfMuSig(w) { const mu = w.reduce((s, v, i) => s + v * PF_MU[i], 0); let v2 = 0; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) v2 += w[i] * w[j] * PF_SIG[i] * PF_SIG[j] * PF_RHO[i][j]; return { mu, sig: Math.sqrt(v2) }; }
+/* rendimento ponderato per il denaro (XIRR) */
+function pfXirr(flows) {
+  const f = flows.filter(x => Math.abs(x.a) > 0.005).sort((a, b) => a.d.localeCompare(b.d)); if (f.length < 2 || !f.some(x => x.a > 0) || !f.some(x => x.a < 0)) return null;
+  const t0 = pfD(f[0].d); const yr = x => (pfD(x.d) - t0) / (365 * 864e2);
+  const npv = r => f.reduce((s, x) => s + x.a / Math.pow(1 + r, yr(x)), 0);
+  let lo = -0.99, hi = 10, flo = npv(lo), fhi = npv(hi); if (flo * fhi > 0) return null;
+  for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2, fm = npv(m); if (Math.abs(fm) < 1e-7) return m; if (flo * fm < 0) { hi = m; fhi = fm; } else { lo = m; flo = fm; } }
+  return (lo + hi) / 2;
+}
+function pfIrrOf(x, oggi) {
+  if (!x.ult || !x.movSerie) return null;
+  const flows = x.movSerie.map(m => ({ d: m.data, a: -m.imp })); flows.push({ d: oggi, a: x.valore });
+  const r = pfXirr(flows); if (r == null) return null;
+  const giorni = (pfD(oggi) - pfD(flows.filter(f => f.a < 0).map(f => f.d).sort()[0] || oggi)) / 864e2;
+  return { annuo: r, giorni, periodo: Math.pow(1 + r, Math.max(giorni, 1) / 365) - 1 };
+}
+/* generatore casuale ripetibile (le proiezioni non cambiano a ogni apertura) */
+function pfRng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function pfMonteCarlo(v0, mensile, anni, mu, sig, n = 1500) {
+  const R = pfRng(42); const mesi = anni * 12; const m = mu / 12 - sig * sig / 24, s = sig / Math.sqrt(12);
+  const paths = Array.from({ length: mesi + 1 }, () => new Float64Array(n));
+  for (let k = 0; k < n; k++) { let v = v0; paths[0][k] = v; for (let t = 1; t <= mesi; t++) { const z = Math.sqrt(-2 * Math.log(R() || 1e-12)) * Math.cos(2 * Math.PI * R()); v = v * Math.exp(m + s * z) + mensile; paths[t][k] = v; } }
+  const q = (arr, p) => { const a = Array.from(arr).sort((x, y) => x - y); return a[Math.floor(p * (a.length - 1))]; };
+  const out = []; for (let t = 0; t <= mesi; t += (t < mesi && mesi > 60 ? 3 : 1)) out.push({ t, p10: q(paths[t], 0.1), p50: q(paths[t], 0.5), p90: q(paths[t], 0.9), vers: v0 + mensile * t });
+  if (out[out.length - 1].t !== mesi) out.push({ t: mesi, p10: q(paths[mesi], 0.1), p50: q(paths[mesi], 0.5), p90: q(paths[mesi], 0.9), vers: v0 + mensile * mesi });
+  return out;
+}
+function PfNum({ label, value, set, step = 1, suffix }) {
+  return <div><label className="lbl">{label}</label><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="number" inputMode="decimal" step={step} value={value} onChange={e => set(e.target.value === '' ? '' : Number(e.target.value))} />{suffix && <span className="muted" style={{ whiteSpace: 'nowrap' }}>{suffix}</span>}</div></div>;
+}
+
+function PfProiezione({ rows, tot, cfg, setCfg }) {
+  const w = pfWeights(rows, tot.valore); const { mu, sig } = pfMuSig(w);
+  const anni = clamp(Number(cfg.anni) || 1, 1, 40), mens = Math.max(0, Number(cfg.mensile) || 0);
+  const pr = useMemo(() => pfMonteCarlo(tot.valore, mens, anni, mu, sig), [tot.valore, mens, anni, mu, sig]);
+  const t0 = Date.now() / 1000; const tt = pr.map(p => t0 + p.t * 30.44 * 864e2);
+  const fin = pr[pr.length - 1];
+  return (
+    <div>
+      <div className="card">
+        <h3>Proiezione dei versamenti <span className="r muted" style={{ fontSize: 11 }}>simulazione Monte Carlo · 1.500 scenari</span></h3>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}>
+          <PfNum label="Versamento mensile" value={cfg.mensile} set={v => setCfg({ mensile: v })} step={50} suffix="€" />
+          <PfNum label="Orizzonte" value={cfg.anni} set={v => setCfg({ anni: v })} suffix="anni" />
+        </div>
+        <div className="stats">
+          <div className="stat"><div className="k">Rendimento atteso</div><div className="v">{fmtPct(mu, 1)} annuo</div></div>
+          <div className="stat"><div className="k">Volatilità attesa</div><div className="v">{fmtPct(sig, 1)} annua</div></div>
+          <div className="stat"><div className="k">Versato in totale</div><div className="v num">{pfEur(fin.vers)}</div></div>
+        </div>
+        <LineChart t={tt} c={pr.map(p => p.p50)} overlays={[{ c: pr.map(p => p.p90), color: '#22c55e', label: 'Scenario favorevole (10% migliori)' }, { c: pr.map(p => p.p10), color: '#ef4444', label: 'Scenario sfavorevole (10% peggiori)' }, { c: pr.map(p => p.vers), color: '#8796a5', label: 'Versato' }]} height={250} yFmt={v => fmt(v / 1000, 0) + 'k €'} />
+      </div>
+      <div className="card">
+        <h3>Tra {anni} anni</h3>
+        <div className="tiles">
+          <div className="tile"><div className="n">Sfavorevole (1 su 10 va peggio)</div><div className="p num">{pfEur(fin.p10)}</div><div className={'c ' + sgn(fin.p10 - fin.vers)}>{pfEurS(fin.p10 - fin.vers)} sul versato</div></div>
+          <div className="tile"><div className="n">Mediano</div><div className="p num">{pfEur(fin.p50)}</div><div className={'c ' + sgn(fin.p50 - fin.vers)}>{pfEurS(fin.p50 - fin.vers)} sul versato</div></div>
+          <div className="tile"><div className="n">Favorevole (1 su 10 va meglio)</div><div className="p num">{pfEur(fin.p90)}</div><div className="c up">{pfEurS(fin.p90 - fin.vers)} sul versato</div></div>
+          <div className="tile"><div className="n">Mediano in euro di oggi</div><div className="p num">{pfEur(fin.p50 / Math.pow(1.02, anni))}</div><div className="c muted">con inflazione al 2%</div></div>
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.45, margin: '10px 0 0' }}>Ipotesi di lungo periodo per classe: azioni {fmtPct(PF_MU[0], 0)} (volatilità {fmtPct(PF_SIG[0], 0)}), obbligazioni {fmtPct(PF_MU[1], 0)} ({fmtPct(PF_SIG[1], 0)}), alternativi/private equity {fmtPct(PF_MU[2], 0)} ({fmtPct(PF_SIG[2], 0)}), liquidità {fmtPct(PF_MU[3], 0)}; pesi dalla composizione attuale ({PF_CL.map((c, i) => c + ' ' + fmt(w[i] * 100, 0) + '%').join(', ')}). Prima di costi e tasse. È una stima statistica, non una previsione.</p>
+      </div>
+    </div>
+  );
+}
+
+function PfRischio({ rows, tot, M }) {
+  const w = pfWeights(rows, tot.valore); const exp = pfMuSig(w);
+  /* rischio storico: rendimenti giornalieri dei riferimenti di mercato, pesati con i pesi attuali (12 mesi) */
+  const hist = useMemo(() => {
+    const comps = rows.filter(x => x.px && M[x.px] && M[x.px].closes && M[x.px].closes.length > 60).map(x => ({ w: x.valore / (tot.valore || 1), m: M[x.px] }));
+    if (!comps.length) return null;
+    const maps = comps.map(c => { const mp = new Map(); c.m.dates.forEach((d, i) => mp.set(dayKey(d), c.m.closes[i])); return mp; });
+    const days = [...maps[0].keys()].filter(d => maps.every(mp => mp.has(d))).sort();
+    if (days.length < 60) return null;
+    const r = []; for (let i = 1; i < days.length; i++) r.push(comps.reduce((s, c, k) => s + c.w * (maps[k].get(days[i]) / maps[k].get(days[i - 1]) - 1), 0));
+    const mean = r.reduce((s, v) => s + v, 0) / r.length; const sd = Math.sqrt(r.reduce((s, v) => s + (v - mean) ** 2, 0) / (r.length - 1));
+    let eq = 1, pk = 1, dd = 0; const curve = [1]; r.forEach(v => { eq *= 1 + v; pk = Math.max(pk, eq); dd = Math.min(dd, eq / pk - 1); curve.push(eq); });
+    let beta = null; const b = M['URTH'];
+    if (b && b.closes) { const mb = new Map(); b.dates.forEach((d, i) => mb.set(dayKey(d), b.closes[i])); const pairs = []; for (let i = 1; i < days.length; i++) { const a0 = mb.get(days[i - 1]), a1 = mb.get(days[i]); if (a0 && a1) pairs.push([r[i - 1], a1 / a0 - 1]); }
+      if (pairs.length > 40) { const mx = pairs.reduce((s, p) => s + p[1], 0) / pairs.length, my = pairs.reduce((s, p) => s + p[0], 0) / pairs.length; const cov = pairs.reduce((s, p) => s + (p[1] - mx) * (p[0] - my), 0), vx = pairs.reduce((s, p) => s + (p[1] - mx) ** 2, 0); beta = cov / vx; } }
+    const copertura = comps.reduce((s, c) => s + c.w, 0);
+    return { vol: sd * Math.sqrt(252), dd, worst: Math.min(...r), beta, curve, t: days.map(d => pfD(d)), copertura, perf: eq - 1 };
+  }, [rows, M, tot.valore]);
+  const usd = rows.reduce((s, x) => s + (PF_GEO[x.px] || PF_GEO['']).usd * x.valore, 0) / (tot.valore || 1);
+  const scen = [
+    ['Azioni -20%', [-0.20, 0.01, -0.15, 0], 0], ['Tassi +1%', [-0.04, -0.06, -0.03, 0], 0],
+    ['Dollaro -10% sull\'euro', [0, 0, 0, 0], -0.10], ['Crisi tipo 2008', [-0.45, 0.04, -0.40, 0], 0], ['Rimbalzo azionario +15%', [0.15, -0.01, 0.10, 0], 0],
+  ].map(([n, sh, fx]) => { const imp = w.reduce((s, v, i) => s + v * sh[i], 0) + usd * fx; return { n, imp, eur: imp * tot.valore }; });
+  const var95 = 1.645 * (hist ? hist.vol : exp.sig) * Math.sqrt(1 / 12) * tot.valore;
+  return (
+    <div>
+      <div className="card">
+        <h3>Rischio del portafoglio</h3>
+        <div className="tiles">
+          <div className="tile"><div className="n">Volatilità (12 mesi)</div><div className="p num">{hist ? fmtPct(hist.vol, 1) : '—'}</div><div className="c muted">attesa {fmtPct(exp.sig, 1)}</div></div>
+          <div className="tile"><div className="n">Perdita massima (12 mesi)</div><div className="p num down">{hist ? fmtPct(hist.dd, 1) : '—'}</div><div className="c muted">{hist ? pfEurS(hist.dd * tot.valore) + ' oggi' : ''}</div></div>
+          <div className="tile"><div className="n">Peggior giorno</div><div className="p num down">{hist ? fmtPct(hist.worst, 1) : '—'}</div><div className="c muted">{hist ? pfEurS(hist.worst * tot.valore) : ''}</div></div>
+          <div className="tile"><div className="n">Perdita possibile in 1 mese</div><div className="p num down">{pfEurS(-var95)}</div><div className="c muted">VaR 95%: 1 mese su 20 va peggio</div></div>
+          <div className="tile"><div className="n">Beta vs MSCI World</div><div className="p num">{hist && hist.beta != null ? fmt(hist.beta, 2) : '—'}</div><div className="c muted">1 = si muove come il mercato</div></div>
+        </div>
+        {hist && <><LineChart t={hist.t} c={hist.curve.map(v => (v - 1))} baseline={0} height={200} yFmt={v => fmtPct(v, 0)} />
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0', lineHeight: 1.4 }}>Andamento degli ultimi 12 mesi di un portafoglio con i tuoi pesi di oggi, ricostruito con i riferimenti di mercato (copre il {fmt(hist.copertura * 100, 0)}% del valore; senza effetto cambio). Serve a stimare il rischio, non è il tuo rendimento reale.</p></>}
+        {!hist && <p className="muted">In attesa dei dati storici dei riferimenti di mercato…</p>}
+      </div>
+      <div className="card">
+        <h3>Stress test <span className="r muted" style={{ fontSize: 11 }}>impatto immediato stimato</span></h3>
+        {scen.map(s => <div className="comp" key={s.n}><div>{s.n}<small>{fmtPct(s.imp, 1)} sul portafoglio</small></div><div className={'num ' + sgn(s.eur)} style={{ textAlign: 'right', fontWeight: 700 }}>{pfEurS(s.eur)}</div></div>)}
+        <p className="muted" style={{ fontSize: 11.5, margin: '8px 0 0', lineHeight: 1.4 }}>Shock applicati per classe (azioni, obbligazioni, alternativi) con i pesi attuali; il dollaro pesa per la quota in USD stimata ({fmt(usd * 100, 0)}%).</p>
+      </div>
+    </div>
+  );
+}
+
+function PfEsposizione({ rows, tot }) {
+  const geo = {}, val = { EUR: 0, USD: 0, 'Altre valute': 0 };
+  rows.forEach(x => {
+    const g = PF_GEO[x.px] || PF_GEO['']; const az = pfSplitOf(x);
+    Object.entries(g).forEach(([k, v]) => { if (k !== 'usd' && k !== 'alt') geo[k] = (geo[k] || 0) + v * x.valore; });
+    const usd = x.px === 'BNDX' ? 0 : g.usd; const alt = g.alt ? (1 - usd) : 0;
+    val.USD += usd * x.valore; val['Altre valute'] += alt * x.valore; val.EUR += (1 - usd - alt) * x.valore;
+  });
+  const T = tot.valore || 1;
+  const list = (o, cols) => Object.entries(o).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]).map(([k, v], i) => <div className="comp" key={k} style={{ gridTemplateColumns: '1fr 140px' }}><div>{k}<div className="bar nz" style={{ marginTop: 5 }}><div style={{ left: 0, width: (v / T * 100) + '%', background: cols[i % cols.length] }} /></div></div><div className="num" style={{ textAlign: 'right' }}>{pfEur(v)} · {fmt(v / T * 100, 0)}%</div></div>);
+  return (
+    <div className="grid g2">
+      <div className="card"><h3>Aree geografiche</h3>{list(geo, ['#2dd4bf', '#60a5fa', '#a78bfa', '#f59e0b', '#f472b6', '#94a3b8'])}</div>
+      <div className="card"><h3>Valute</h3>{list(val, ['#2dd4bf', '#22c55e', '#f59e0b'])}
+        <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.45, margin: '10px 0 0' }}>Stima dai riferimenti di mercato scelti per ogni prodotto. Se un fondo copre il rischio di cambio (classi "hedged"), la sua parte in dollari è in realtà in euro: per saperlo serve il KID del fondo.</p></div>
+    </div>
+  );
+}
+
+function PfFisco({ righe, rows, cfg, setCfg }) {
+  const anno = String(new Date().getFullYear());
+  const prev = righe.filter(x => x.tipo === 'Fondo pensione / TFR');
+  const vers = prev.flatMap(x => (x.mov || []).filter(m => (m.data || '').startsWith(anno)));
+  const tfr = vers.filter(m => /TFR/i.test(m.descr || '')).reduce((s, m) => s + m.imp, 0);
+  const dedu = vers.filter(m => !/TFR/i.test(m.descr || '')).reduce((s, m) => s + m.imp, 0);
+  const LIM = 5164.57, al = (Number(cfg.aliquota) || 0) / 100;
+  const latenti = rows.filter(x => x.pl != null && x.tipo !== 'Fondo pensione / TFR').map(x => ({ ...x, imp: x.pl > 0 ? x.pl * 0.26 : 0 }));
+  const totImp = latenti.reduce((s, x) => s + x.imp, 0);
+  return (
+    <div>
+      <div className="card">
+        <h3>Fondo pensione · deducibilità {anno}</h3>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))' }}><PfNum label="Tua aliquota IRPEF marginale" value={cfg.aliquota} set={v => setCfg({ aliquota: v })} suffix="%" /></div>
+        <div className="tiles" style={{ marginTop: 10 }}>
+          <div className="tile"><div className="n">Versamenti deducibili {anno}</div><div className="p num">{pfEur(dedu, 2)}</div><div className="c muted">TFR escluso ({pfEur(tfr, 2)})</div></div>
+          <div className="tile"><div className="n">Risparmio IRPEF stimato</div><div className="p num up">{pfEur(Math.min(dedu, LIM) * al, 2)}</div><div className="c muted">rimborsato col 730 dell'anno prossimo</div></div>
+          <div className="tile"><div className="n">Spazio deducibile residuo</div><div className="p num">{pfEur(Math.max(0, LIM - dedu), 2)}</div><div className="c muted">limite annuo {pfEur(LIM, 2)}</div></div>
+          <div className="tile"><div className="n">Ogni 100 € in più entro il 31/12</div><div className="p num up">{pfEur(100 * al, 2)}</div><div className="c muted">di IRPEF risparmiata</div></div>
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.45, margin: '10px 0 0' }}>Contano i contributi tuoi e del datore di lavoro, non il TFR. Dentro il fondo i rendimenti sono tassati al 20% (12,5% sulla parte in titoli di Stato); alla prestazione l'aliquota è del 15%, che scende fino al 9% con gli anni di adesione. Controlla l'aliquota del tuo scaglione: è solo un'impostazione di calcolo.</p>
+      </div>
+      <div className="card">
+        <h3>Imposte latenti sulle plusvalenze</h3>
+        <div className="tbl-wrap"><table className="t">
+          <thead><tr><th>Prodotto</th><th>Plus / minus</th><th>Imposta se vendessi oggi</th><th>Netto</th></tr></thead>
+          <tbody>{latenti.map(x => <tr key={x.id}><td>{x.nome}</td><td className={sgn(x.pl)}>{pfEurS(x.pl)}</td><td>{x.imp ? pfEur(x.imp) : '—'}</td><td>{pfEur(x.valore - x.imp)}</td></tr>)}
+            <tr><td><b>Totale</b></td><td></td><td><b>{pfEur(totImp)}</b></td><td><b>{pfEur(latenti.reduce((s, x) => s + x.valore - x.imp, 0))}</b></td></tr></tbody>
+        </table></div>
+        <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.45, margin: '8px 0 0' }}>Aliquota 26% sui fondi e sul private equity (12,5% sulla quota in titoli di Stato, qui non stimata). Attenzione: le plusvalenze dei fondi sono redditi di capitale e non si compensano con minusvalenze accumulate; le minusvalenze dei fondi, invece, si possono compensare con plusvalenze di ETF, azioni e obbligazioni entro 4 anni. Non è consulenza fiscale.</p>
+      </div>
+    </div>
+  );
+}
+
+function PfRibil({ rows, tot, cfg, setCfg }) {
+  const w = pfWeights(rows, tot.valore); const tg = (cfg.target || PF_CFG0.target).map(v => Number(v) || 0); const sumT = tg.reduce((s, v) => s + v, 0);
+  const soglia = Number(cfg.soglia) || 5;
+  const righe = PF_CL.map((c, i) => { const att = w[i] * 100, dev = att - tg[i]; return { c, i, att, tg: tg[i], dev, eur: (tg[i] / 100 - w[i]) * tot.valore }; });
+  const fuori = righe.filter(r => Math.abs(r.dev) > soglia);
+  const mens = Number(cfg.mensile) || 0; const sotto = righe.filter(r => r.eur > 0).sort((a, b) => b.eur - a.eur)[0];
+  const setT = (i, v) => { const t = [...tg]; t[i] = v; setCfg({ target: t }); };
+  return (
+    <div>
+      <div className="card">
+        <h3>Allocazione obiettivo <span className="r muted" style={{ fontSize: 11 }}>somma {fmt(sumT, 0)}%</span></h3>
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(130px,1fr))' }}>
+          {PF_CL.map((c, i) => <PfNum key={c} label={c} value={cfg.target ? cfg.target[i] : tg[i]} set={v => setT(i, v)} suffix="%" />)}
+          <PfNum label="Soglia di allerta" value={cfg.soglia} set={v => setCfg({ soglia: v })} suffix="punti %" />
+        </div>
+        {sumT !== 100 && <div className="banner" style={{ marginTop: 10 }}>L'allocazione obiettivo somma {fmt(sumT, 0)}%: deve fare 100%.</div>}
+      </div>
+      <div className="card">
+        <h3>Attuale vs obiettivo</h3>
+        <div className="tbl-wrap"><table className="t">
+          <thead><tr><th>Classe</th><th>Attuale</th><th>Obiettivo</th><th>Scarto</th><th>Per riallineare</th></tr></thead>
+          <tbody>{righe.map(r => <tr key={r.c}><td>{r.c}</td><td>{fmt(r.att, 1)}%</td><td>{fmt(r.tg, 0)}%</td><td className={Math.abs(r.dev) > soglia ? 'down' : ''}>{r.dev > 0 ? '+' : ''}{fmt(r.dev, 1)} pt</td><td className={sgn(r.eur)}>{pfEurS(r.eur)}</td></tr>)}</tbody>
+        </table></div>
+        <div style={{ marginTop: 10 }}>
+          {fuori.length === 0 ? <div className="flag"><i className="ok">OK</i><span>Tutte le classi sono entro ±{fmt(soglia, 0)} punti dall'obiettivo: nessun ribilanciamento necessario.</span></div>
+            : <div className="flag"><i className="medio">MEDIO</i><span>Fuori soglia: {fuori.map(r => r.c + ' (' + (r.dev > 0 ? '+' : '') + fmt(r.dev, 1) + ' pt)').join(', ')}.</span></div>}
+          {sotto && mens > 0 && <div className="flag"><i className="info">INFO</i><span>Senza vendere (e quindi senza pagare tasse), puoi indirizzare i prossimi versamenti verso <b>{sotto.c}</b>: con {pfEur(mens)} al mese servono circa {fmt(Math.ceil(sotto.eur / mens), 0)} mesi per colmare {pfEur(sotto.eur)}.</span></div>}
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, lineHeight: 1.45, margin: '8px 0 0' }}>I fondi bilanciati sono ripartiti secondo il loro riferimento (es. 80/20); il private equity conta tra gli alternativi.</p>
+      </div>
+    </div>
+  );
+}
+
 function PfLock({ lock, onOk }) {
   const [pin, setPin] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const creds = Object.values((lock && lock.creds) || {}).filter(c => c && c.id);
@@ -1809,6 +2035,10 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   const [comp, setComp] = useState('asset');        // asset | gruppo | tipo
   const [det, setDet] = useState(null);
   const [proxy, setProxyState] = useState(() => LS.get('mercati_pf_proxy', {}));
+  const [sub, setSubState] = useState(() => LS.get('mercati_pf_sub', 'sint'));
+  const setSub = v => { setSubState(v); LS.set('mercati_pf_sub', v); };
+  const [cfg, setCfgState] = useState(pfCfgGet);
+  const setCfg = patch => { const n = { ...cfg, ...patch }; setCfgState(n); LS.set('mercati_pf_cfg', n); };
   const setProxy = (id, s) => { const n = { ...proxy, [id]: s }; setProxyState(n); LS.set('mercati_pf_proxy', n); };
 
   useEffect(() => { pfLoadFirebase().then(setFb).catch(e => setFbErr(e.message)); }, []);
@@ -1874,6 +2104,10 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   const varPer = base => base && ultimo && base.val != null && ultimo.val != null ? pfR2((ultimo.val - base.val) - (ultimo.vers - base.vers)) : null;   // guadagno al netto dei versamenti
   /* composizione */
   const rows = righe.map(x => ({ ...x, px: pxOf(x) })).concat(na.map(x => ({ id: 'na' + x.conto, nome: x.nome, tipo: 'Non attribuito', gruppo: 'Altri', valore: x.versato, versato: x.versato, px: '' })));
+  const oggiISO = pfToday();
+  rows.forEach(x => { x.irr = pfIrrOf(x, oggiISO); });
+  const irrTot = (() => { const fl = []; righe.forEach(x => x.movSerie.forEach(m => fl.push({ d: m.data, a: -m.imp }))); na.forEach(x => x.mov.forEach(m => fl.push({ d: m.data, a: -m.imp }))); fl.push({ d: oggiISO, a: tot.valore }); const r = pfXirr(fl); if (r == null) return null; const d0 = fl.filter(f => f.a < 0).map(f => f.d).sort()[0]; const g = (pfD(oggiISO) - pfD(d0)) / 864e2; return { annuo: r, giorni: g, periodo: Math.pow(1 + r, Math.max(g, 1) / 365) - 1 }; })();
+  const irrTxt = x => !x ? '—' : x.giorni >= 365 ? fmtPct(x.annuo, 1) + ' annuo' : fmtPct(x.periodo, 1) + ' in ' + Math.round(x.giorni / 30.4) + ' mesi';
   const classOf = x => x.tipo === 'Private equity' ? 'Private equity' : (PF_PX[x.px] || PF_PX[''])[2];
   const keyOf = { asset: classOf, gruppo: x => x.gruppo, tipo: x => x.tipo || 'Altro' }[comp];
   const compo = Object.entries(rows.reduce((o, x) => { const k = keyOf(x); o[k] = (o[k] || 0) + (x.valore || 0); return o; }, {})).sort((a, b) => b[1] - a[1]);
@@ -1909,14 +2143,23 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   };
 
   const dx = det && rows.find(x => x.id === det);
+  const SUBS = [['sint', 'Sintesi'], ['proj', 'Proiezione'], ['risk', 'Rischio'], ['geo', 'Esposizione'], ['tax', 'Fisco'], ['rib', 'Ribilanciamento']];
   return (
     <div>
+      <div style={{ marginTop: 12 }}><Seg opts={SUBS} val={sub} set={setSub} /></div>
+      {sub === 'proj' && <PfProiezione rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'risk' && <PfRischio rows={rows} tot={tot} M={M} />}
+      {sub === 'geo' && <PfEsposizione rows={rows} tot={tot} />}
+      {sub === 'tax' && <PfFisco righe={righe} rows={rows} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'rib' && <PfRibil rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'sint' && <>
       <div className="card">
         <h3>Il mio portafoglio <span className="r muted" style={{ fontSize: 11 }}>dalla Contabilità · {fmtTime(new Date(data.t))}</span></h3>
         <div className="tiles">
           <div className="tile"><div className="n">Valore di mercato</div><div className="p num">{pfEur(tot.valore)}</div><div className="c muted">{rows.length} prodotti</div></div>
           <div className="tile"><div className="n">Versato</div><div className="p num">{pfEur(tot.versato)}</div><div className="c muted">capitale investito</div></div>
           <div className="tile"><div className="n">Plus / minus</div><div className={'p num ' + sgn(tot.pl)}>{pfEurS(tot.pl)}</div><div className={'c ' + sgn(tot.pl)}>{fmtPct(tot.plPct)}</div></div>
+          <div className="tile"><div className="n">Rendimento ponderato (IRR)</div><div className={'p num ' + sgn(irrTot && irrTot.annuo)}>{irrTot ? fmtPct(irrTot.giorni >= 365 ? irrTot.annuo : irrTot.periodo, 1) : '—'}</div><div className="c muted">{irrTot ? (irrTot.giorni >= 365 ? 'annuo, pesato sui versamenti' : 'in ' + Math.round(irrTot.giorni / 30.4) + ' mesi, pesato sui versamenti') : ''}</div></div>
           <div className="tile"><div className="n">Ultimi 30 giorni</div><div className={'p num ' + sgn(varPer(mese))}>{pfEurS(varPer(mese))}</div><div className="c muted">al netto dei versamenti</div></div>
           <div className="tile"><div className="n">Da inizio anno</div><div className={'p num ' + sgn(varPer(ytdStart))}>{pfEurS(varPer(ytdStart))}</div><div className="c muted">al netto dei versamenti</div></div>
           {tot.impegno > 0 && <div className="tile"><div className="n">Private equity da richiamare</div><div className="p num">{pfEur(tot.residuo)}</div><div className="c muted">su {pfEur(tot.impegno)} di impegno</div></div>}
@@ -1962,6 +2205,7 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
         <h3>Nota sul portafoglio <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copy}>Copia per Claude</button></span></h3>
         {flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}
       </div>
+      </>}
 
       {dx && <div className="overlay" onClick={e => { if (e.target.className === 'overlay') setDet(null); }}>
         <div className="sheet">
@@ -1970,6 +2214,7 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
             <div className="stat"><div className="k">Valore</div><div className="v num">{pfEur(dx.valore, 2)}</div></div>
             <div className="stat"><div className="k">Versato</div><div className="v num">{pfEur(dx.versato, 2)}</div></div>
             <div className="stat"><div className="k">Plus / minus</div><div className={'v num ' + sgn(dx.pl)}>{dx.pl != null ? pfEurS(dx.pl, 2) + ' · ' + fmtPct(dx.plPct, 1) : '—'}</div></div>
+            <div className="stat"><div className="k">Rendimento ponderato (IRR)</div><div className={'v num ' + sgn(dx.irr && dx.irr.annuo)}>{irrTxt(dx.irr)}</div></div>
             {dx.quote ? <div className="stat"><div className="k">Quote</div><div className="v num">{fmt(Number(dx.quote), 3)}</div></div> : null}
             {dx.ultimoPrezzo ? <div className="stat"><div className="k">Ultimo prezzo</div><div className="v num">{fmt(dx.ultimoPrezzo.prezzo, 3)} · {pfLbl(dx.ultimoPrezzo.data)}</div></div> : null}
           </div>
