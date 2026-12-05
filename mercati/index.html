@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.12.0">
+<meta name="app-version" content="1.13.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -158,6 +158,15 @@ table.t tr.click{cursor:pointer}
 @keyframes pulse{0%{background:rgba(45,212,191,.18)}100%{background:transparent}}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
+.pdf-root{position:absolute;left:0;top:0;width:794px;padding:20px 17px;z-index:1;pointer-events:none}
+.pdfmode{--bg:#ffffff;--panel:#ffffff;--panel2:#f3f6f9;--border:#e3e8ef;--text:#0f172a;--muted:#5b6b7f;--accent:#0d9488;--onaccent:#fff;--up:#15803d;--down:#dc2626;--warn:#b45309;--blue:#2563eb;--grid:#e8edf3;--grid2:#cbd5e1;--tip:#fff;--shadow:none;background:#fff;color:var(--text);font-size:13px}
+.pdfmode .card{box-shadow:none;margin-top:10px}
+.pdfmode .seg,.pdfmode .btn,.pdfmode .iconbtn,.pdfmode .tip{display:none!important}
+.pdfmode .tbl-wrap{overflow:visible}
+.pdfmode .pft th,.pdfmode .pft td{display:table-cell!important}
+.pdfmode .grid{grid-template-columns:1.2fr 1fr!important}
+.pdfmode .pdf-head{display:flex;align-items:center;gap:14px;padding:6px 4px 14px;border-bottom:2px solid #0d9488}
+.pdfmode .pdf-sec{font-size:15px;margin:14px 0 0;padding:6px 2px 0;color:#0d9488;text-transform:uppercase;letter-spacing:.8px}
 .fschart{position:fixed;inset:0;z-index:95;background:var(--bg);display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
 .fshead{display:flex;flex-direction:column;gap:6px;margin-bottom:6px;position:relative;padding-right:44px}
 .fshead>.iconbtn{position:absolute;right:0;top:0}
@@ -180,7 +189,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -2025,6 +2034,74 @@ function PfLogin({ fb }) {
   );
 }
 
+/* ---- ESPORTAZIONE PDF del portafoglio (librerie gratuite caricate solo al primo uso) ---- */
+const loadScript = src => new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`) && (window.html2canvas || window.jspdf)) { const t = setInterval(() => { if ((src.includes('html2canvas') && window.html2canvas) || (src.includes('jspdf') && window.jspdf)) { clearInterval(t); res(); } }, 50); setTimeout(() => { clearInterval(t); res(); }, 8000); return; } const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('impossibile caricare ' + src.split('/').pop())); document.head.appendChild(el); });
+const H2C_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+const JSPDF_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+/* le SVG vengono fotografate come immagini a sé: risolvo i colori var(--…) prima */
+function fixSvgColors(root) {
+  root.querySelectorAll('svg, svg *').forEach(el => {
+    [['fill', 'fill'], ['stroke', 'stroke'], ['stop-color', 'stopColor']].forEach(([a, p]) => {
+      const v = el.getAttribute(a); if (v && v.includes('var(')) { const c = getComputedStyle(el)[p]; if (c) el.setAttribute(a, c); }
+    });
+  });
+}
+async function buildPdf(root, title) {
+  await loadScript(H2C_SRC); await loadScript(JSPDF_SRC);
+  if (!window.html2canvas || !window.jspdf) throw new Error('librerie PDF non disponibili');
+  fixSvgColors(root);
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+  const PW = pdf.internal.pageSize.getWidth(), PH = pdf.internal.pageSize.getHeight(), MG = 28, FOOT = 26;
+  const usableW = PW - 2 * MG, maxH = PH - MG - FOOT;
+  /* blocchi da impaginare: intestazione, titoli di sezione, griglie e schede (senza ripetere quelle annidate) */
+  const sel = Array.from(root.querySelectorAll('.pdf-block, .grid, .card'));
+  const blocks = sel.filter(el => !sel.some(o => o !== el && o.contains(el)));
+  let y = MG;
+  for (const b of blocks) {
+    const canvas = await window.html2canvas(b, { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true });
+    if (!canvas.width || !canvas.height) continue;
+    let w = usableW, h = canvas.height * w / canvas.width;
+    if (h > maxH - MG) { const k = (maxH - MG) / h; w *= k; h *= k; }
+    const isTitle = b.classList.contains('pdf-sec');
+    if (y + h > maxH || (isTitle && y + h + 120 > maxH)) { pdf.addPage(); y = MG; }
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', MG + (usableW - w) / 2, y, w, h);
+    y += h + (isTitle ? 4 : 10);
+  }
+  const n = pdf.internal.getNumberOfPages(); const quando = new Date().toLocaleString('it-IT', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  for (let i = 1; i <= n; i++) {
+    pdf.setPage(i); pdf.setFontSize(7.5); pdf.setTextColor(120, 130, 145);
+    pdf.text(`Mercati · ${title} · ${quando}`, MG, PH - 14);
+    pdf.text(`Pagina ${i} di ${n}`, PW - MG, PH - 14, { align: 'right' });
+    pdf.text('Documento personale a scopo informativo, non costituisce consulenza finanziaria.', PW / 2, PH - 5, { align: 'center' });
+  }
+  return pdf.output('blob');
+}
+function PdfReady({ pdf, onClose }) {
+  const [msg, setMsg] = useState('');
+  const file = useMemo(() => { try { return new File([pdf.blob], pdf.name, { type: 'application/pdf' }); } catch (e) { return null; } }, [pdf]);
+  const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+  const share = async () => { try { await navigator.share({ files: [file], title: pdf.name }); } catch (e) { if (e.name !== 'AbortError') setMsg('Condivisione non riuscita: usa "Apri" o "Scarica".'); } };
+  const download = () => { const a = document.createElement('a'); a.href = pdf.url; a.download = pdf.name; document.body.appendChild(a); a.click(); a.remove(); };
+  return (
+    <div className="overlay" style={{ alignItems: 'center', zIndex: 120 }} onClick={onClose}>
+      <div className="sheet update-modal" style={{ maxWidth: 400, borderRadius: 18 }} onClick={e => e.stopPropagation()}>
+        <div style={{ fontSize: 34 }}>📄</div>
+        <div className="big" style={{ fontSize: 20 }}>Report pronto</div>
+        <p className="muted" style={{ margin: '6px 0 14px' }}>{pdf.name} · {pdf.pages ? pdf.pages + ' pagine · ' : ''}{fmt(pdf.blob.size / 1024, 0)} KB</p>
+        <div className="btns" style={{ justifyContent: 'center' }}>
+          {canShare && <button className="btn pri" onClick={share}>Condividi o salva</button>}
+          <a className={'btn' + (canShare ? '' : ' pri')} href={pdf.url} target="_blank" rel="noopener">Apri</a>
+          <button className="btn" onClick={download}>Scarica</button>
+          <button className="btn" onClick={onClose}>Chiudi</button>
+        </div>
+        {msg && <p className="muted" style={{ fontSize: 12 }}>{msg}</p>}
+        <p className="muted" style={{ fontSize: 11.5, marginBottom: 0 }}>Su iPhone "Condividi o salva" permette di salvarlo in File, inviarlo via mail o WhatsApp.</p>
+      </div>
+    </div>
+  );
+}
+
 function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   const [fb, setFb] = useState(null); const [fbErr, setFbErr] = useState('');
   const [user, setUser] = useState(undefined);
@@ -2040,6 +2117,23 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   const [cfg, setCfgState] = useState(pfCfgGet);
   const setCfg = patch => { const n = { ...cfg, ...patch }; setCfgState(n); LS.set('mercati_pf_cfg', n); };
   const setProxy = (id, s) => { const n = { ...proxy, [id]: s }; setProxyState(n); LS.set('mercati_pf_proxy', n); };
+  /* esportazione PDF: 'render' = monto il report nascosto, poi lo impagino */
+  const [pdf, setPdf] = useState(null); const repRef = useRef(null);
+  useEffect(() => {
+    if (pdf !== 'render') return;
+    let vivo = true;
+    (async () => {
+      try {
+        await new Promise(r => setTimeout(r, 700));
+        if (!repRef.current) throw new Error('report non pronto');
+        const blob = await buildPdf(repRef.current, 'Report portafoglio');
+        const name = 'Portafoglio_' + new Date().toISOString().slice(0, 10) + '.pdf';
+        if (vivo) setPdf({ blob, name, url: URL.createObjectURL(blob) });
+      } catch (e) { if (vivo) setPdf({ err: e.message || String(e) }); }
+    })();
+    return () => { vivo = false; };
+  }, [pdf]);
+  const closePdf = () => { if (pdf && pdf.url) setTimeout(() => URL.revokeObjectURL(pdf.url), 60000); setPdf(null); };
 
   useEffect(() => { pfLoadFirebase().then(setFb).catch(e => setFbErr(e.message)); }, []);
   useEffect(() => { if (!fb) return; return fb.auth().onAuthStateChanged(u => setUser(u || null)); }, [fb]);
@@ -2144,15 +2238,7 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
 
   const dx = det && rows.find(x => x.id === det);
   const SUBS = [['sint', 'Sintesi'], ['proj', 'Proiezione'], ['risk', 'Rischio'], ['geo', 'Esposizione'], ['tax', 'Fisco'], ['rib', 'Ribilanciamento']];
-  return (
-    <div>
-      <div style={{ marginTop: 12 }}><Seg opts={SUBS} val={sub} set={setSub} /></div>
-      {sub === 'proj' && <PfProiezione rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
-      {sub === 'risk' && <PfRischio rows={rows} tot={tot} M={M} />}
-      {sub === 'geo' && <PfEsposizione rows={rows} tot={tot} />}
-      {sub === 'tax' && <PfFisco righe={righe} rows={rows} cfg={cfg} setCfg={setCfg} />}
-      {sub === 'rib' && <PfRibil rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
-      {sub === 'sint' && <>
+  const sintesi = <>
       <div className="card">
         <h3>Il mio portafoglio <span className="r muted" style={{ fontSize: 11 }}>dalla Contabilità · {fmtTime(new Date(data.t))}</span></h3>
         <div className="tiles">
@@ -2205,7 +2291,45 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
         <h3>Nota sul portafoglio <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copy}>Copia per Claude</button></span></h3>
         {flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}
       </div>
+      </>;
+  return (
+    <div>
+      <div style={{ marginTop: 12, display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ flex: 1, minWidth: 0 }}><Seg opts={SUBS} val={sub} set={setSub} /></div>
+        <button className="btn" style={{ flexShrink: 0, padding: '7px 11px' }} onClick={() => setPdf('render')} disabled={pdf === 'render'} title="Esporta il report completo in PDF">⤓ PDF</button>
+      </div>
+      {sub === 'proj' && <PfProiezione rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'risk' && <PfRischio rows={rows} tot={tot} M={M} />}
+      {sub === 'geo' && <PfEsposizione rows={rows} tot={tot} />}
+      {sub === 'tax' && <PfFisco righe={righe} rows={rows} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'rib' && <PfRibil rows={rows} tot={tot} cfg={cfg} setCfg={setCfg} />}
+      {sub === 'sint' && sintesi}
+
+      {pdf === 'render' && <>
+        <div ref={repRef} className="pdfmode pdf-root" aria-hidden="true">
+          <div className="pdf-block pdf-head">
+            <svg viewBox="0 0 110 110" width="46" height="46"><rect width="110" height="110" rx="24" fill="#ffffff" stroke="#e3e8ef" strokeWidth="3" /><rect x="18" y="68" width="14" height="18" rx="3" fill="#0d9488" /><rect x="38" y="56" width="14" height="30" rx="3" fill="#0d9488" /><rect x="58" y="60" width="14" height="26" rx="3" fill="#0d9488" /><rect x="78" y="40" width="14" height="46" rx="3" fill="#0d9488" /><polyline points="22,58 44,46 64,50 85,28" fill="none" stroke="#0f172a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="85" cy="28" r="6" fill="#0f172a" /></svg>
+            <div><div style={{ fontSize: 22, fontWeight: 800 }}>Report portafoglio</div>
+              <div className="muted" style={{ fontSize: 12.5 }}>{new Date().toLocaleString('it-IT', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · dati dalla Contabilità Personale, mercati da Yahoo Finance</div></div>
+            <div style={{ marginLeft: 'auto', textAlign: 'right' }}><div className="muted" style={{ fontSize: 11.5 }}>Valore</div><div style={{ fontSize: 20, fontWeight: 800 }}>{pfEur(tot.valore)}</div><div className={sgn(tot.pl)} style={{ fontSize: 12.5, fontWeight: 700 }}>{pfEurS(tot.pl)} · {fmtPct(tot.plPct)}</div></div>
+          </div>
+          <h2 className="pdf-block pdf-sec">1 · Sintesi</h2>
+          {sintesi}
+          <h2 className="pdf-block pdf-sec">2 · Proiezione</h2>
+          <PfProiezione rows={rows} tot={tot} cfg={cfg} setCfg={() => {}} />
+          <h2 className="pdf-block pdf-sec">3 · Rischio</h2>
+          <PfRischio rows={rows} tot={tot} M={M} />
+          <h2 className="pdf-block pdf-sec">4 · Esposizione</h2>
+          <PfEsposizione rows={rows} tot={tot} />
+          <h2 className="pdf-block pdf-sec">5 · Fisco</h2>
+          <PfFisco righe={righe} rows={rows} cfg={cfg} setCfg={() => {}} />
+          <h2 className="pdf-block pdf-sec">6 · Ribilanciamento</h2>
+          <PfRibil rows={rows} tot={tot} cfg={cfg} setCfg={() => {}} />
+        </div>
+        <div className="overlay" style={{ alignItems: 'center', zIndex: 120 }}><div className="sheet update-modal" style={{ maxWidth: 340, borderRadius: 18 }}><div className="big" style={{ fontSize: 18 }}>Preparo il PDF…</div><p className="muted">Impagino tutte le sezioni del portafoglio (qualche secondo).</p></div></div>
       </>}
+      {pdf && pdf.blob && <PdfReady pdf={pdf} onClose={closePdf} />}
+      {pdf && pdf.err && <div className="overlay" style={{ alignItems: 'center', zIndex: 120 }} onClick={() => setPdf(null)}><div className="sheet update-modal" style={{ maxWidth: 360, borderRadius: 18 }}><div className="big" style={{ fontSize: 18, color: 'var(--down)' }}>PDF non riuscito</div><p className="muted">{pdf.err}</p><button className="btn" onClick={() => setPdf(null)}>Chiudi</button></div></div>}
 
       {dx && <div className="overlay" onClick={e => { if (e.target.className === 'overlay') setDet(null); }}>
         <div className="sheet">
