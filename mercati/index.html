@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.10.0">
+<meta name="app-version" content="1.11.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -58,6 +58,9 @@ header.top{position:sticky;top:0;z-index:20;background:var(--hdr);backdrop-filte
 nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:30;background:var(--nav);backdrop-filter:blur(10px);border-top:1px solid var(--border);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
 nav.tabs button{background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;color:var(--muted);padding:4px 6px;min-width:52px}
 nav.tabs button b{font-size:18px;font-weight:400}
+@media(max-width:480px){nav.tabs button{min-width:0;flex:1;padding:4px 1px;font-size:9.5px}}
+.pft td:not(:first-child){white-space:nowrap}
+@media(max-width:600px){.pft th:nth-child(n+5),.pft td:nth-child(n+5){display:none}}
 nav.tabs button.on{color:var(--accent)}
 @media(min-width:900px){
   nav.tabs{position:static;background:none;border:none;justify-content:flex-start;gap:4px;padding:8px 0 0}
@@ -176,7 +179,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1578,7 +1581,412 @@ function UpdateModal({ v, onLater }) {
 /* =========================================================
    APP
    ========================================================= */
-const TABS = [['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['news', '☰', 'Notizie']];
+/* =========================================================
+   PORTAFOGLIO PERSONALE (sola lettura dalla Contabilità Personale)
+   - legge conti, scritture e investimenti/posizioni dal Firebase della Contabilità:
+     i dati restano uno solo, le modifiche si fanno lì;
+   - stesso account (stesso sito: di solito sei già collegato) e stesso PIN / Face ID
+     della Contabilità; si riblocca dopo il tempo scelto nella Contabilità su questo dispositivo;
+   - ogni prodotto ha un "riferimento di mercato" (proxy Yahoo) per confronto, composizione e segnali.
+   ========================================================= */
+const PF_FB = {
+  apiKey: 'AIzaSyDkQW12rnTm3bFuPAtjbEe4phK3sUrRAoI',
+  authDomain: 'contpersonal-e9f06.firebaseapp.com',
+  databaseURL: 'https://contpersonal-e9f06-default-rtdb.europe-west1.firebasedatabase.app',
+  projectId: 'contpersonal-e9f06',
+  storageBucket: 'contpersonal-e9f06.firebasestorage.app',
+  messagingSenderId: '433081211313',
+  appId: '1:433081211313:web:19ba78b6aa6751455ac590',
+};
+const PF_SDK = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-database-compat.js'].map(f => 'https://www.gstatic.com/firebasejs/9.22.0/' + f);
+let PF_READY = null;
+function pfLoadFirebase() {
+  if (PF_READY) return PF_READY;
+  PF_READY = (async () => {
+    for (const src of PF_SDK) {
+      if (document.querySelector(`script[src="${src}"]`)) continue;
+      await new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Firebase non raggiungibile')); document.head.appendChild(s); });
+    }
+    if (!firebase.apps.length) firebase.initializeApp(PF_FB);
+    return firebase;
+  })();
+  PF_READY.catch(() => { PF_READY = null; });
+  return PF_READY;
+}
+/* stesso PIN della Contabilità: SHA-256(salt|pin) */
+async function pfHash(pin, salt) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + '|' + pin));
+  return Array.from(new Uint8Array(d)).map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const pfUnb64u = s => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; };
+const pfBioOk = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
+/* tempo di riblocco: lo stesso scelto nella Contabilità su questo dispositivo (stesso sito → stesso localStorage) */
+const pfLockMin = () => { try { const v = parseInt(localStorage.getItem('cp_lock_min'), 10); return [2, 15, 60, 240, 480, 1440].includes(v) ? v : 5; } catch (e) { return 5; } };
+const pfSeen = () => LS.get('mercati_pf_seen', 0);
+const pfTouch = () => LS.set('mercati_pf_seen', Date.now());
+const pfEur = (v, d = 0) => v == null || !isFinite(v) ? '—' : fmt(v, d) + ' €';
+const pfEurS = (v, d = 0) => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + fmt(v, d) + ' €';
+const pfR2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+const pfToday = () => new Date().toISOString().slice(0, 10);
+const pfD = iso => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d) / 1000; };
+const pfLbl = iso => { const [y, m, d] = iso.split('-'); return d + '/' + m + '/' + y.slice(2); };
+
+/* riferimenti di mercato proponibili e la loro asset class */
+const PF_PROXY = [
+  ['', 'Nessuno', 'Altro'],
+  ['URTH', 'MSCI World (URTH)', 'Azionario globale'], ['VWCE.DE', 'FTSE All-World (VWCE)', 'Azionario globale'],
+  ['SPY', 'S&P 500 (SPY)', 'Azionario USA'], ['QQQ', 'Nasdaq 100 (QQQ)', 'Azionario USA'],
+  ['^STOXX', 'Stoxx Europe 600', 'Azionario Europa'], ['FTSEMIB.MI', 'FTSE MIB', 'Azionario Italia'], ['EEM', 'Emergenti (EEM)', 'Azionario emergenti'],
+  ['ICLN', 'Clean energy (ICLN)', 'Azionario tematico'],
+  ['AOA', 'Bilanciato aggressivo 80/20 (AOA)', 'Bilanciato'], ['AOR', 'Bilanciato 60/40 (AOR)', 'Bilanciato'], ['AOK', 'Prudente 30/70 (AOK)', 'Bilanciato'],
+  ['BNDX', 'Obblig. globale ex-USA hdg (BNDX)', 'Obbligazionario'], ['IEF', 'Treasury 7-10 anni (IEF)', 'Obbligazionario'],
+  ['LQD', 'Corporate IG (LQD)', 'Obbligazionario'], ['HYG', 'High Yield (HYG)', 'Obbligazionario'], ['SHY', 'Breve termine (SHY)', 'Monetario / breve'],
+  ['PSP', 'Private equity quotato (PSP)', 'Private equity'], ['GC=F', 'Oro', 'Materie prime'],
+];
+const PF_PX = Object.fromEntries(PF_PROXY.map(p => [p[0], p]));
+/* proposta iniziale dal nome / tipo del prodotto (si cambia dal dettaglio) */
+function pfGuess(p) {
+  const n = String(p.nome || '').toUpperCase(), t = String(p.tipo || '');
+  if (t === 'Private equity' || /PRIVATE/.test(n)) return 'PSP';
+  if (/PREVIDENZA|PENSION/.test(n)) return /CRESCITA|DINAM|AZION/.test(n) ? 'AOA' : /PRUDEN|GARANT|CONSERV/.test(n) ? 'AOK' : 'AOR';
+  if (/CLIMA|CLEAN|ENERG/.test(n) && /AMER/.test(n)) return 'SPY';
+  if (/AMER|USA|S&P/.test(n)) return 'SPY';
+  if (/OBBL|BOND|GL50|OIS|CEDOL|REDD/.test(n)) return 'BNDX';
+  if (/EUROP/.test(n)) return '^STOXX';
+  if (/ITAL/.test(n)) return 'FTSEMIB.MI';
+  if (/EMERG/.test(n)) return 'EEM';
+  return 'URTH';
+}
+
+/* calcolo identico a quello della sezione Investimenti della Contabilità */
+function pfDates(movs, vals) {
+  const oggi = pfToday(); const ds = new Set();
+  const dd = [...movs.map(m => m.data), ...vals.map(v => v.data)].filter(Boolean).sort();
+  if (!dd.length) return [oggi];
+  let [y, m] = dd[0].slice(0, 7).split('-').map(Number);
+  for (let i = 0; i < 240; i++) {
+    const fine = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    ds.add(fine > oggi ? oggi : fine); if (fine >= oggi) break;
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  vals.forEach(v => { if (v.data <= oggi) ds.add(v.data); });
+  return [...ds].sort();
+}
+function pfSerie(movs, vals, dates, cut) {
+  const mv = [...movs].sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+  const vv = [...vals].sort((a, b) => a.data.localeCompare(b.data));
+  return dates.map(d => {
+    const vers = pfR2(mv.filter(m => m.adj || m.data <= d).reduce((s, m) => s + m.imp, 0));
+    const lv = vv.filter(v => v.data <= d).pop();
+    const val = lv ? pfR2((Number(lv.valore) || 0) + mv.filter(m => !m.adj && m.data > lv.data && (!cut || m.data > cut) && m.data <= d).reduce((s, m) => s + m.imp, 0))
+      : (vv.length ? null : vers);
+    return { d, vers, val };
+  });
+}
+function pfCalc(conti, scritture, pos) {
+  const contoBy = {}; (conti || []).forEach(c => { if (c) contoBy[c.codice] = c; });
+  const codFin = new Set(Object.values(contoBy).filter(c => c.categoria === 'IMM. FINANZIARIE').map(c => c.codice));
+  const posList = Object.entries(pos || {}).filter(([, p]) => p).map(([id, p]) => ({ id, ...p }))
+    .sort((a, b) => ((a.ordine ?? 99) - (b.ordine ?? 99)) || (a.nome || '').localeCompare(b.nome || ''));
+  const hasCosto = p => p.costoCarico != null && p.costoCarico !== '' && !isNaN(Number(p.costoCarico)) && !!p.dataCosto;
+  const perPos = {}; posList.forEach(p => { perPos[p.id] = { versato: hasCosto(p) ? pfR2(Number(p.costoCarico)) : 0, mov: [], inCosto: 0 }; });
+  const cutoff = {}; posList.forEach(p => { if (hasCosto(p)) { const c = Number(p.conto); if (!cutoff[c] || p.dataCosto < cutoff[c]) cutoff[c] = p.dataCosto; } });
+  const incl = {}, nonAttr = {};
+  (scritture || []).forEach(s => (s.righe || []).forEach(r => {
+    if (!codFin.has(r.c)) return;
+    const imp = pfR2((r.d || 0) - (r.a || 0)); if (Math.abs(imp) < 0.005) return;
+    const de = (s.descr || '').toUpperCase();
+    const cand = posList.filter(p => Number(p.conto) === r.c);
+    let p = cand.find(x => x.chiave && String(x.chiave).split('|').some(k => k.trim() && de.includes(k.trim().toUpperCase())));
+    if (!p && !(cutoff[r.c] && (s.data || '') <= cutoff[r.c])) p = cand.find(x => !x.chiave);
+    const m = { data: s.data, descr: s.descr, imp };
+    if (p) {
+      if (hasCosto(p) && (s.data || '') <= p.dataCosto) { m.inCosto = true; perPos[p.id].inCosto = pfR2(perPos[p.id].inCosto + imp); }
+      else perPos[p.id].versato = pfR2(perPos[p.id].versato + imp);
+      perPos[p.id].mov.push(m);
+    } else if (cutoff[r.c] && (s.data || '') <= cutoff[r.c]) { (incl[r.c] = incl[r.c] || []).push(m); }
+    else { nonAttr[r.c] = nonAttr[r.c] || { versato: 0, mov: [] }; nonAttr[r.c].versato = pfR2(nonAttr[r.c].versato + imp); nonAttr[r.c].mov.push(m); }
+  }));
+  const gruppoOf = p => p.gruppo || (/AZIMUT/i.test((contoBy[p.conto] || {}).nome || '') ? 'Fondi Azimut' : /BPER|ARCA/i.test((contoBy[p.conto] || {}).nome || '') ? 'Fondi BPER' : 'Altri');
+  const righe = posList.map(p => {
+    const vals = Object.values(p.valori || {}).filter(x => x && x.data).sort((a, b) => a.data.localeCompare(b.data));
+    const ult = vals.length ? vals[vals.length - 1] : null;
+    const versato = perPos[p.id].versato;
+    const valore = ult ? (Number(ult.valore) || 0) : versato;
+    const movSerie = perPos[p.id].mov.map(m => ({ data: m.data, imp: m.imp }));
+    const adjD = hasCosto(p) ? ((vals.length && vals[0].data < p.dataCosto) ? vals[0].data : p.dataCosto) : null;
+    if (adjD) movSerie.push({ data: adjD, imp: pfR2(Number(p.costoCarico) - perPos[p.id].inCosto), adj: true });
+    // serie dei prezzi (solo valori con prezzo: Borsa Italiana) per i rendimenti di periodo
+    const prezzi = vals.filter(v => Number(v.prezzo) > 0).map(v => ({ d: v.data, p: Number(v.prezzo) }));
+    return { ...p, gruppo: gruppoOf(p), conCosto: hasCosto(p), movSerie, versato, vals, ult, valore, prezzi,
+      pl: ult ? pfR2(valore - versato) : null, plPct: ult && Math.abs(versato) > 0.005 ? (valore - versato) / versato : null,
+      mov: perPos[p.id].mov.sort((a, b) => (b.data || '').localeCompare(a.data || '')) };
+  });
+  const na = Object.entries(nonAttr).map(([c, x]) => ({ conto: Number(c), nome: (contoBy[c] || {}).nome || ('Conto ' + c), ...x }));
+  const adjCut = {}; righe.forEach(x => { if (x.conCosto) { const c = Number(x.conto); const d = x.movSerie.find(m => m.adj).data; if (!adjCut[c] || d < adjCut[c]) adjCut[c] = d; } });
+  const inclList = Object.entries(incl).map(([c, mm]) => ({ mov: [...mm.filter(m => m.data < (adjCut[c] || cutoff[c])), { data: adjCut[c] || cutoff[c], adj: true, imp: -pfR2(mm.filter(m => m.data < (adjCut[c] || cutoff[c])).reduce((t, m) => t + m.imp, 0)) }] }));
+  const dates = pfDates([...righe.flatMap(x => x.movSerie), ...na.flatMap(x => x.mov), ...inclList.flatMap(x => x.mov)], righe.flatMap(x => x.vals));
+  const serie = dates.map(d => ({ d, vers: 0, val: 0 }));
+  const somma = arr => arr.forEach((p, i) => { serie[i].vers = pfR2(serie[i].vers + p.vers); serie[i].val = (serie[i].val === null || p.val === null) ? null : pfR2(serie[i].val + p.val); });
+  righe.forEach(x => { x.serie = pfSerie(x.movSerie, x.vals, dates, x.conCosto ? x.dataCosto : null); somma(x.serie); });
+  na.forEach(x => somma(pfSerie(x.mov, [], dates)));
+  inclList.forEach(x => somma(pfSerie(x.mov, [], dates)));
+  const tot = { versato: pfR2(righe.reduce((s, x) => s + x.versato, 0) + na.reduce((s, x) => s + x.versato, 0)) };
+  tot.valore = pfR2(righe.reduce((s, x) => s + x.valore, 0) + na.reduce((s, x) => s + x.versato, 0));
+  tot.pl = pfR2(tot.valore - tot.versato); tot.plPct = Math.abs(tot.versato) > 0.005 ? tot.pl / tot.versato : null;
+  const pe = righe.filter(x => x.tipo === 'Private equity');
+  tot.impegno = pfR2(pe.reduce((s, x) => s + (Number(x.impegno) || 0), 0));
+  tot.residuo = pfR2(pe.reduce((s, x) => s + Math.max(0, (Number(x.impegno) || 0) - x.versato), 0));
+  return { righe, na, tot, serie };
+}
+/* rendimento di prezzo di un prodotto da N giorni fa / da inizio anno */
+function pfPerf(prezzi, giorni, ytd) {
+  if (!prezzi || prezzi.length < 2) return null;
+  const last = prezzi[prezzi.length - 1];
+  let base;
+  if (ytd) { const y = last.d.slice(0, 4); base = [...prezzi].reverse().find(x => x.d.slice(0, 4) < y); }
+  else { const lim = new Date(pfD(last.d) * 1000 - giorni * 864e5).toISOString().slice(0, 10); base = [...prezzi].reverse().find(x => x.d <= lim); }
+  return base ? last.p / base.p - 1 : null;
+}
+
+function PfLock({ lock, onOk }) {
+  const [pin, setPin] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const creds = Object.values((lock && lock.creds) || {}).filter(c => c && c.id);
+  const bio = creds.length > 0 && pfBioOk();
+  async function provaPin() {
+    if (!pin) return;
+    const h = await pfHash(pin, lock.salt);
+    if (h !== lock.hash) { setErr('PIN errato'); setPin(''); return; }
+    onOk();
+  }
+  async function provaBio() {
+    if (!bio || busy) return;
+    try {
+      setBusy(true);
+      const res = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rpId: location.hostname, timeout: 60000, userVerification: 'required', allowCredentials: creds.map(c => ({ type: 'public-key', id: pfUnb64u(c.id), transports: ['internal'] })) } });
+      if (res) onOk();
+    } catch (e) { if (e && e.name !== 'NotAllowedError' && e.name !== 'AbortError') setErr('Face ID non riuscito: usa il PIN'); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { if (bio) provaBio(); }, []);
+  return (
+    <div className="card" style={{ textAlign: 'center', padding: '28px 16px' }}>
+      <div style={{ fontSize: 30 }}>◈</div>
+      <h3 style={{ justifyContent: 'center', margin: '8px 0 4px' }}>Portafoglio bloccato</h3>
+      <p className="muted" style={{ margin: '0 0 14px', fontSize: 13 }}>Stesso PIN e Face ID della Contabilità</p>
+      <div style={{ display: 'grid', gap: 10, maxWidth: 260, margin: '0 auto' }}>
+        {bio && <button className="btn pri" onClick={provaBio} disabled={busy}>Sblocca con Face ID / Touch ID</button>}
+        <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} placeholder="PIN" style={{ textAlign: 'center', fontSize: 20, letterSpacing: 6 }}
+          onChange={e => { setPin(e.target.value.replace(/\D/g, '')); setErr(''); }} onKeyDown={e => { if (e.key === 'Enter') provaPin(); }} />
+        <button className="btn" onClick={provaPin} disabled={!pin}>Sblocca con PIN</button>
+        <div className="down" style={{ minHeight: 18, fontSize: 13 }}>{err}</div>
+      </div>
+    </div>
+  );
+}
+function PfLogin({ fb }) {
+  const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const go = () => { setErr(''); setBusy(true); fb.auth().signInWithEmailAndPassword(email.trim(), pw).catch(e => setErr(e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi' : 'Credenziali errate')).finally(() => setBusy(false)); };
+  return (
+    <div className="card">
+      <h3>Collega la Contabilità</h3>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13, lineHeight: 1.45 }}>Il portafoglio si legge dalla tua Contabilità Personale (sola lettura). Accedi con lo stesso account una volta su questo dispositivo.</p>
+      <label className="lbl">Email</label><input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
+      <label className="lbl">Password</label><input type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} />
+      <div className="btns" style={{ marginTop: 12 }}><button className="btn pri" onClick={go} disabled={busy || !email || !pw}>{busy ? 'Accesso…' : 'Accedi'}</button></div>
+      {err && <div className="down" style={{ marginTop: 8, fontSize: 13 }}>{err}</div>}
+    </div>
+  );
+}
+
+function Portafoglio({ M, setPfSyms, regime, onOpen }) {
+  const [fb, setFb] = useState(null); const [fbErr, setFbErr] = useState('');
+  const [user, setUser] = useState(undefined);
+  const [lock, setLock] = useState(undefined);
+  const [aperto, setAperto] = useState(() => Date.now() - pfSeen() < pfLockMin() * 60000);
+  const [data, setData] = useState(null);
+  const [vista, setVista] = useState('val');        // val | rend
+  const [comp, setComp] = useState('asset');        // asset | gruppo | tipo
+  const [det, setDet] = useState(null);
+  const [proxy, setProxyState] = useState(() => LS.get('mercati_pf_proxy', {}));
+  const setProxy = (id, s) => { const n = { ...proxy, [id]: s }; setProxyState(n); LS.set('mercati_pf_proxy', n); };
+
+  useEffect(() => { pfLoadFirebase().then(setFb).catch(e => setFbErr(e.message)); }, []);
+  useEffect(() => { if (!fb) return; return fb.auth().onAuthStateChanged(u => setUser(u || null)); }, [fb]);
+  useEffect(() => {
+    if (!fb || !user) return;
+    const r = fb.database().ref('investimenti/lock');
+    const h = r.on('value', s => setLock(s.val() || null), () => setLock(null));
+    return () => r.off('value', h);
+  }, [fb, user]);
+  const sbloccata = aperto || (lock !== undefined && !(lock && lock.hash));
+  /* dati: solo quando è sbloccata */
+  useEffect(() => {
+    if (!fb || !user || !sbloccata) return;
+    const db = fb.database(); const st = { conti: null, scritture: null, pos: null };
+    const push = () => { if (st.conti && st.scritture && st.pos) setData({ conti: st.conti, scritture: st.scritture, pos: st.pos, t: Date.now() }); };
+    const refs = [['conti', 'conti', v => (Array.isArray(v) ? v : Object.values(v || {})).filter(Boolean)],
+      ['scritture', 'scritture', v => Object.entries(v || {}).map(([id, s]) => ({ id, ...s }))],
+      ['pos', 'investimenti/posizioni', v => v || {}]].map(([k, path, tr]) => { const r = db.ref(path); const h = r.on('value', s => { st[k] = tr(s.val()); push(); }); return () => r.off('value', h); });
+    return () => refs.forEach(f => f());
+  }, [fb, user, sbloccata]);
+  /* riblocco per inattività */
+  useEffect(() => {
+    if (!aperto) return;
+    pfTouch();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') pfTouch(); else if (Date.now() - pfSeen() > pfLockMin() * 60000) setAperto(false); }, 20000);
+    const vis = () => { if (document.visibilityState === 'visible' && Date.now() - pfSeen() > pfLockMin() * 60000) setAperto(false); };
+    const tocco = () => pfTouch();
+    document.addEventListener('visibilitychange', vis); window.addEventListener('pointerdown', tocco, { passive: true });
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('pointerdown', tocco); };
+  }, [aperto]);
+
+  const calc = useMemo(() => data ? pfCalc(data.conti, data.scritture, data.pos) : null, [data]);
+  const pxOf = x => proxy[x.id] != null ? proxy[x.id] : pfGuess(x);
+  /* i riferimenti di mercato vanno caricati dall'app insieme agli altri simboli */
+  useEffect(() => { if (!calc) return; const l = Array.from(new Set(calc.righe.map(pxOf).filter(Boolean).concat(['URTH', 'AOR']))); setPfSyms(l); }, [calc, proxy]);
+
+  if (fbErr) return <div className="banner err">Non riesco a collegarmi alla Contabilità ({fbErr}). Controlla la connessione e riapri la scheda.</div>;
+  if (!fb || user === undefined) return <div className="card"><p className="muted">Collegamento alla Contabilità…</p></div>;
+  if (!user) return <PfLogin fb={fb} />;
+  if (lock === undefined) return <div className="card"><p className="muted">Caricamento…</p></div>;
+  if (!sbloccata) return <PfLock lock={lock} onOk={() => { pfTouch(); setAperto(true); }} />;
+  if (!calc) return <div className="card"><p className="muted">Leggo il portafoglio dalla Contabilità…</p></div>;
+
+  const { righe, na, tot, serie } = calc;
+  const totVal = tot.valore || 1;
+  /* andamento: valore di mercato (se manca un valore uso il versato) e versato */
+  const sv = serie.filter(p => p.vers || p.val);
+  const tt = sv.map(p => pfD(p.d)), cVal = sv.map(p => p.val != null ? p.val : p.vers), cVers = sv.map(p => p.vers);
+  /* rendimento cumulato del portafoglio (valore / versato) vs mercato nelle stesse date */
+  const rendSerie = sv.map(p => p.vers > 0 && p.val != null ? p.val / p.vers - 1 : null);
+  const benchOver = (sym, col, label) => {
+    const m = M[sym]; if (!m || !m.closes) return null;
+    const mp = new Map(); m.dates.forEach((d, i) => mp.set(dayKey(d), m.closes[i]));
+    const first = sv.findIndex(p => p.d >= dayKey(m.dates[0])); if (first < 0) return null;
+    const near = d => { for (let k = 0; k < 7; k++) { const dd = new Date(pfD(d) * 1000 - k * 864e5).toISOString().slice(0, 10); if (mp.has(dd)) return mp.get(dd); } return null; };
+    const base = near(sv[first].d); if (!base) return null;
+    return { label, color: col, c: sv.map((p, i) => i < first ? null : (near(p.d) != null ? near(p.d) / base - 1 : null)) };
+  };
+  const ytdStart = sv.filter(p => p.d < new Date().getFullYear() + '-01-01').pop();
+  const ultimo = sv[sv.length - 1];
+  const mese = sv.filter(p => p.d <= new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)).pop();
+  const varPer = base => base && ultimo && base.val != null && ultimo.val != null ? pfR2((ultimo.val - base.val) - (ultimo.vers - base.vers)) : null;   // guadagno al netto dei versamenti
+  /* composizione */
+  const rows = righe.map(x => ({ ...x, px: pxOf(x) })).concat(na.map(x => ({ id: 'na' + x.conto, nome: x.nome, tipo: 'Non attribuito', gruppo: 'Altri', valore: x.versato, versato: x.versato, px: '' })));
+  const classOf = x => x.tipo === 'Private equity' ? 'Private equity' : (PF_PX[x.px] || PF_PX[''])[2];
+  const keyOf = { asset: classOf, gruppo: x => x.gruppo, tipo: x => x.tipo || 'Altro' }[comp];
+  const compo = Object.entries(rows.reduce((o, x) => { const k = keyOf(x); o[k] = (o[k] || 0) + (x.valore || 0); return o; }, {})).sort((a, b) => b[1] - a[1]);
+  const COLS = ['#2dd4bf', '#60a5fa', '#f59e0b', '#a78bfa', '#f472b6', '#22c55e', '#ef4444', '#94a3b8'];
+  /* nota dell'analista sul portafoglio */
+  const flags = [];
+  const top = [...rows].sort((a, b) => b.valore - a.valore)[0];
+  if (top && top.valore / totVal > 0.5) flags.push({ l: 'medio', t: `Concentrazione: ${top.nome} pesa il ${fmt(top.valore / totVal * 100, 0)}% del portafoglio.` });
+  const peso = k => compo.filter(([n]) => n === k).reduce((s, [, v]) => s + v, 0) / totVal;
+  const az = compo.filter(([n]) => /^Azionario/.test(n)).reduce((s, [, v]) => s + v, 0) / totVal;
+  const ob = peso('Obbligazionario') + peso('Monetario / breve');
+  {
+    if (az > 0) flags.push({ l: 'info', t: `Esposizione azionaria stimata ${fmt(az * 100, 0)}%, obbligazionaria ${fmt(ob * 100, 0)}% (dai riferimenti di mercato scelti).` });
+  }
+  if (tot.impegno > 0) flags.push({ l: 'info', t: `Private equity: impegno ${pfEur(tot.impegno)}, residuo da richiamare ${pfEur(tot.residuo)}. È illiquido: tienine conto nella liquidità dei prossimi anni.` });
+  else if (righe.some(x => x.tipo === 'Private equity')) flags.push({ l: 'info', t: 'Private equity: capitale illiquido fino alla scadenza del fondo; il valore si aggiorna solo con i report Azimut.' });
+  if (regime) {
+    const risky = az + peso('Private equity');
+    if (regime.score <= 40 && risky > 0.6) flags.push({ l: 'medio', t: `Regime di mercato ${regime.label.toLowerCase()} (${regime.score}/100) con il ${fmt(risky * 100, 0)}% in attività rischiose: valuta di rimandare nuovi ingressi in un'unica soluzione, i PAC mensili invece mediano il prezzo.` });
+    else flags.push({ l: regime.score >= 55 ? 'ok' : 'info', t: `Regime di mercato ${regime.label.toLowerCase()} (${regime.score}/100): ${regime.score >= 55 ? 'contesto favorevole agli asset rischiosi.' : 'contesto neutrale, nessun segnale estremo.'}` });
+  }
+  rows.filter(x => x.px && M[x.px]).forEach(x => { const sig = tacticalSignal(M[x.px], null); if (sig && sig.k !== 'N') flags.push({ l: sig.k === 'OW' ? 'ok' : 'medio', t: `${x.nome}: il suo mercato di riferimento (${(PF_PX[x.px] || [, x.px])[1]}) ha segnale "${sig.label}" su trend e momentum.` }); });
+  const scad = righe.filter(x => x.vals.length && x.ult && (Date.now() - pfD(x.ult.data) * 1000) > 45 * 864e5);
+  if (scad.length) flags.push({ l: 'info', t: `Valore non aggiornato da più di 45 giorni: ${scad.map(x => x.nome).join(', ')}.` });
+  if (na.length) flags.push({ l: 'medio', t: `Movimenti non attribuiti a un prodotto su: ${na.map(x => x.nome).join(', ')} (sistemali nella Contabilità).` });
+
+  const copy = () => {
+    let t = `Agisci come consulente finanziario indipendente. Analizza il mio portafoglio personale (dati al ${new Date().toLocaleDateString('it-IT')}) e dimmi: 1) giudizio su diversificazione e rischio, 2) coerenza con l'attuale contesto di mercato, 3) cosa monitorare. Non darmi raccomandazioni di acquisto specifiche.\n\n| Prodotto | Tipo | Riferimento | Versato | Valore | P/L | Peso |\n|---|---|---|---|---|---|---|\n`;
+    rows.forEach(x => { t += `| ${x.nome} | ${x.tipo || ''} | ${(PF_PX[x.px] || ['', '—'])[1]} | ${fmt(x.versato, 0)} | ${fmt(x.valore, 0)} | ${x.pl != null ? fmt(x.pl, 0) : '—'} | ${fmt(x.valore / totVal * 100, 1)}% |\n`; });
+    t += `\nTotale: versato ${fmt(tot.versato, 0)} €, valore ${fmt(tot.valore, 0)} €, P/L ${fmt(tot.pl, 0)} €.\nComposizione per asset class: ${Object.entries(rows.reduce((o, x) => { const k = classOf(x); o[k] = (o[k] || 0) + x.valore; return o; }, {})).map(([k, v]) => k + ' ' + fmt(v / totVal * 100, 0) + '%').join(', ')}.\n`;
+    if (regime) t += `Regime di mercato (app Mercati): ${regime.score}/100, ${regime.label}.\n`;
+    copyText(t);
+  };
+
+  const dx = det && rows.find(x => x.id === det);
+  return (
+    <div>
+      <div className="card">
+        <h3>Il mio portafoglio <span className="r muted" style={{ fontSize: 11 }}>dalla Contabilità · {fmtTime(new Date(data.t))}</span></h3>
+        <div className="tiles">
+          <div className="tile"><div className="n">Valore di mercato</div><div className="p num">{pfEur(tot.valore)}</div><div className="c muted">{rows.length} prodotti</div></div>
+          <div className="tile"><div className="n">Versato</div><div className="p num">{pfEur(tot.versato)}</div><div className="c muted">capitale investito</div></div>
+          <div className="tile"><div className="n">Plus / minus</div><div className={'p num ' + sgn(tot.pl)}>{pfEurS(tot.pl)}</div><div className={'c ' + sgn(tot.pl)}>{fmtPct(tot.plPct)}</div></div>
+          <div className="tile"><div className="n">Ultimi 30 giorni</div><div className={'p num ' + sgn(varPer(mese))}>{pfEurS(varPer(mese))}</div><div className="c muted">al netto dei versamenti</div></div>
+          <div className="tile"><div className="n">Da inizio anno</div><div className={'p num ' + sgn(varPer(ytdStart))}>{pfEurS(varPer(ytdStart))}</div><div className="c muted">al netto dei versamenti</div></div>
+          {tot.impegno > 0 && <div className="tile"><div className="n">Private equity da richiamare</div><div className="p num">{pfEur(tot.residuo)}</div><div className="c muted">su {pfEur(tot.impegno)} di impegno</div></div>}
+        </div>
+      </div>
+
+      <div className="grid g3">
+        <div className="card">
+          <h3>Andamento <span className="r"><Seg opts={[['val', 'Valore'], ['rend', 'Rendimento vs mercato']]} val={vista} set={setVista} /></span></h3>
+          {vista === 'val'
+            ? <LineChart t={tt} c={cVal} overlays={[{ c: cVers, color: '#8796a5', label: 'Versato' }]} height={230} yFmt={v => fmt(v, 0) + ' €'} />
+            : <LineChart t={tt} c={rendSerie.map(v => v == null ? 0 : v)} baseline={0} height={230} yFmt={v => fmtPct(v, 1)}
+                overlays={[benchOver('URTH', '#60a5fa', 'MSCI World'), benchOver('AOR', '#f59e0b', 'Bilanciato 60/40')].filter(Boolean).concat([{ c: [], color: '#22c55e', label: 'Portafoglio (valore / versato)' }])} />}
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0', lineHeight: 1.4 }}>{vista === 'val' ? 'Valori di fine mese e date dei prezzi/valori inseriti nella Contabilità.' : 'Il rendimento del portafoglio è valore su versato (include l\'effetto dei versamenti nel tempo); gli indici sono in valuta locale, indicativi.'}</p>
+        </div>
+        <div className="card">
+          <h3>Composizione <span className="r"><Seg opts={[['asset', 'Asset class'], ['gruppo', 'Gruppo'], ['tipo', 'Tipo']]} val={comp} set={setComp} /></span></h3>
+          <div style={{ display: 'flex', height: 12, borderRadius: 6, overflow: 'hidden', margin: '4px 0 10px' }}>{compo.map(([k, v], i) => <div key={k} style={{ width: (v / totVal * 100) + '%', background: COLS[i % COLS.length] }} title={k} />)}</div>
+          {compo.map(([k, v], i) => <div className="comp" key={k} style={{ gridTemplateColumns: '1fr auto' }}><div><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: COLS[i % COLS.length], marginRight: 7 }} />{k}</div><div className="num">{pfEur(v)} <span className="muted">· {fmt(v / totVal * 100, 1)}%</span></div></div>)}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Prodotti <span className="r muted" style={{ fontSize: 11 }}>tocca per il dettaglio e il riferimento di mercato</span></h3>
+        <div className="tbl-wrap">
+          <table className="t pft">
+            <thead><tr><th>Prodotto</th><th>Valore</th><th>P/L</th><th>Peso</th><th>1M</th><th>YTD</th><th>Mercato rif. YTD</th></tr></thead>
+            <tbody>{rows.map(x => { const m = x.px && M[x.px]; const p1 = pfPerf(x.prezzi, 30), py = pfPerf(x.prezzi, 0, true); return (
+              <tr key={x.id} className="click" onClick={() => setDet(x.id)}>
+                <td><b>{x.nome}</b><div className="muted" style={{ fontSize: 11 }}>{x.tipo}{x.ult ? ' · val. ' + pfLbl(x.ult.data) : ' · a costo'}</div></td>
+                <td>{pfEur(x.valore)}</td>
+                <td className={sgn(x.pl)}>{x.pl != null ? <>{pfEurS(x.pl)}<div style={{ fontSize: 11 }}>{fmtPct(x.plPct, 1)}</div></> : '—'}</td>
+                <td>{fmt(x.valore / totVal * 100, 1)}%</td>
+                <td className={sgn(p1)}>{fmtPct(p1, 1)}</td><td className={sgn(py)}>{fmtPct(py, 1)}</td>
+                <td className={m ? sgn(m.perf.ytd) : ''}>{m ? fmtPct(m.perf.ytd, 1) : '—'}<div className="muted" style={{ fontSize: 11 }}>{(PF_PX[x.px] || ['', '—'])[1]}</div></td>
+              </tr>); })}</tbody>
+          </table>
+        </div>
+        <p className="muted" style={{ fontSize: 11.5, margin: '8px 0 0' }}>1M e YTD del prodotto: solo per i fondi con prezzo automatico (Borsa Italiana). Gli altri si aggiornano con i valori che inserisci nella Contabilità.</p>
+      </div>
+
+      <div className="card brief">
+        <h3>Nota sul portafoglio <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copy}>Copia per Claude</button></span></h3>
+        {flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}
+      </div>
+
+      {dx && <div className="overlay" onClick={e => { if (e.target.className === 'overlay') setDet(null); }}>
+        <div className="sheet">
+          <div className="sh"><div><h2>{dx.nome}</h2><div className="muted" style={{ fontSize: 12.5 }}>{dx.tipo} · {dx.gruppo}</div></div><button className="iconbtn close" onClick={() => setDet(null)}>✕</button></div>
+          <div className="stats">
+            <div className="stat"><div className="k">Valore</div><div className="v num">{pfEur(dx.valore, 2)}</div></div>
+            <div className="stat"><div className="k">Versato</div><div className="v num">{pfEur(dx.versato, 2)}</div></div>
+            <div className="stat"><div className="k">Plus / minus</div><div className={'v num ' + sgn(dx.pl)}>{dx.pl != null ? pfEurS(dx.pl, 2) + ' · ' + fmtPct(dx.plPct, 1) : '—'}</div></div>
+            {dx.quote ? <div className="stat"><div className="k">Quote</div><div className="v num">{fmt(Number(dx.quote), 3)}</div></div> : null}
+            {dx.ultimoPrezzo ? <div className="stat"><div className="k">Ultimo prezzo</div><div className="v num">{fmt(dx.ultimoPrezzo.prezzo, 3)} · {pfLbl(dx.ultimoPrezzo.data)}</div></div> : null}
+          </div>
+          {dx.serie && <div style={{ marginTop: 10 }}><LineChart t={dx.serie.filter(p => p.vers || p.val).map(p => pfD(p.d))} c={dx.serie.filter(p => p.vers || p.val).map(p => p.val != null ? p.val : p.vers)} overlays={[{ c: dx.serie.filter(p => p.vers || p.val).map(p => p.vers), color: '#8796a5', label: 'Versato' }]} height={200} yFmt={v => fmt(v, 0) + ' €'} /></div>}
+          {dx.serie && <><label className="lbl">Riferimento di mercato (per confronto, composizione e segnali)</label>
+          <select value={dx.px} onChange={e => setProxy(dx.id, e.target.value)}>{PF_PROXY.map(([s, n, c]) => <option key={s} value={s}>{n}{s ? ' — ' + c : ''}</option>)}</select>
+          {dx.px && M[dx.px] && <div className="stats">{PERF_OPTS.map(([k, l]) => <div className="stat" key={k}><div className="k">{l} riferimento</div><div className={'v ' + sgn(M[dx.px].perf[k])}>{fmtPct(M[dx.px].perf[k], 1)}</div></div>)}<div className="stat"><div className="k">Trend</div><div className="v">{M[dx.px].trend ? TREND_LABEL[M[dx.px].trend] : '—'}</div></div></div>}
+          {dx.px && <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={() => { setDet(null); onOpen(dx.px); }}>Apri il grafico del riferimento</button></div>}</>}
+          {dx.mov && dx.mov.length > 0 && <><label className="lbl">Movimenti dalla Contabilità</label>
+            <table className="t"><tbody>{dx.mov.slice(0, 30).map((m, i) => <tr key={i}><td>{pfLbl(m.data)} <span className="muted" style={{ fontSize: 11.5 }}>{m.descr}</span></td><td className={sgn(m.imp)}>{pfEurS(m.imp, 2)}</td></tr>)}</tbody></table></>}
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+const TABS = [['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['news', '☰', 'Notizie']];
 const DAILY_EVERY = 15 * 60 * 1000, ECB_EVERY = 60 * 60 * 1000;
 
 function App() {
@@ -1604,6 +2012,10 @@ function App() {
   const busyRef = useRef(false); const tsRef = useRef(ts); tsRef.current = ts;
   const wlRef = useRef(wl); wlRef.current = wl;
   const setWl = v => { setWlState(v); LS.set('mercati_wl', v); };
+  /* riferimenti di mercato dei prodotti del portafoglio: caricati come la watchlist */
+  const [pfSyms, setPfSymsState] = useState(LS.get('mercati_pf_syms', []));
+  const pfRef = useRef(pfSyms); pfRef.current = pfSyms;
+  const setPfSyms = l => { if (l.join() === pfRef.current.join()) return; setPfSymsState(l); LS.set('mercati_pf_syms', l); };
   const toast = m => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); };
   useEffect(() => LS.set('mercati_tab', tab), [tab]);
   useEffect(() => {
@@ -1621,7 +2033,7 @@ function App() {
     document.head.appendChild(l);
   }, [showSet]);
 
-  const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s)))), [wl]);
+  const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s), pfSyms))), [wl, pfSyms]);
   const symRef = useRef(symbols); symRef.current = symbols;
 
   const refresh = useCallback(async (force = false) => {
@@ -1629,7 +2041,7 @@ function App() {
     lastTry.current = Date.now();
     NET.consecFail = 0;
     const now = Date.now(); const T0 = { ...tsRef.current };
-    const wls = wlRef.current.map(w => w.s);
+    const wls = wlRef.current.map(w => w.s).concat(pfRef.current);
     const syms = Array.from(new Set([...PRIORITY, ...wls, ...symRef.current]));
     const prioSet = new Set([...PRIORITY, ...wls]);
     const stamp = (k) => { const v = Date.now(); tsRef.current = { ...tsRef.current, [k]: v }; setTs(x => ({ ...x, [k]: v })); };
@@ -1693,6 +2105,7 @@ function App() {
   // nuovi titoli in watchlist → caricali subito
   const prevWl = useRef(wl.length);
   useEffect(() => { if (wl.length > prevWl.current) refreshRef.current(); prevWl.current = wl.length; }, [wl]);
+  useEffect(() => { if (pfSyms.some(s => !daily[s])) refreshRef.current(); }, [pfSyms]);
 
   // controllo nuova versione
   useEffect(() => {
@@ -1743,6 +2156,7 @@ function App() {
       {tab === 'sect' && <Settori M={M} onOpen={setDetail} />}
       {tab === 'rates' && <Tassi M={M} ecb={ecb} onOpen={setDetail} />}
       {tab === 'wl' && <Watchlist M={M} wl={wl} setWl={setWl} onOpen={setDetail} />}
+      {tab === 'pf' && <Portafoglio M={M} setPfSyms={setPfSyms} regime={regime} onOpen={setDetail} />}
       {tab === 'news' && <Notizie wl={wl} />}
 
       <div className="foot">Dati: Yahoo Finance e Banca Centrale Europea · alcune borse con ritardo fino a 15–20 min · storici aggiornati {timeAgo(ts.d)}<br />Segnali quantitativi automatici a scopo informativo, non costituiscono consulenza finanziaria · v{APP_VERSION}</div>
