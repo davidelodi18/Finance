@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.13.0">
+<meta name="app-version" content="1.13.1">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -189,7 +189,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -919,25 +919,47 @@ function RRG({ points, onOpen }) {
   );
 }
 
-function YieldCurve({ series }) {
-  const W = 600, H = 220, pl = 34, pr = 14, pt = 14, pb = 26;
+function YieldCurve({ series, width = 600, height = 230, big }) {
+  const [sel, setSel] = useState(null);
+  const ref = useRef(null);
+  const W = width, H = height, pl = 40, pr = 16, pt = 18, pb = 26, fs = big ? 12.5 : 11;
   const all = series.flatMap(s => s.pts.map(p => p.v)).filter(v => v != null);
   if (all.length < 2) return <div className="muted">Dati insufficienti</div>;
   let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.15 || 0.5; mn -= pad; mx += pad;
   const ms = [0.25, 2, 5, 10, 30];
   const X = m => pl + Math.log(m / 0.2) / Math.log(32 / 0.2) * (W - pl - pr);
   const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
+  /* etichette solo sulle curve "di oggi"; se due cadono vicine sulla stessa scadenza, una va sotto il punto */
+  const labeled = series.filter(s => !s.dash);
+  const below = {};
+  ms.forEach(m => {
+    const pts = labeled.map((s, k) => ({ k, v: (s.pts.find(p => p.m === m) || {}).v })).filter(x => x.v != null).sort((a, b) => b.v - a.v);
+    for (let i = 1; i < pts.length; i++) if (Math.abs(Y(pts[i].v) - Y(pts[i - 1].v)) < fs * 1.8) below[pts[i].k + '_' + m] = true;
+  });
+  const pick = e => {
+    const r = ref.current.getBoundingClientRect(); const x = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W;
+    let best = ms[0]; ms.forEach(m => { if (Math.abs(X(m) - x) < Math.abs(X(best) - x)) best = m; }); setSel(best);
+  };
+  const lab = m => m < 1 ? '3 mesi' : m + ' anni';
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
-        {[0, 0.5, 1].map((f, i) => { const v = mn + (mx - mn) * f; return <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={2} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{fmt(v, 1)}%</text></g>; })}
-        {ms.map(m => <text key={m} x={X(m)} y={H - 8} textAnchor="middle" fill="var(--muted)" fontSize="11">{m < 1 ? '3M' : m + 'A'}</text>)}
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y', cursor: 'pointer' }} onClick={pick} onTouchStart={pick} onMouseMove={e => sel != null && pick(e)}>
+        {[0, 0.25, 0.5, 0.75, 1].map((f, i) => { const v = mn + (mx - mn) * f; return <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={2} y={Y(v) + 4} fill="var(--muted)" fontSize={fs}>{fmt(v, 1)}%</text></g>; })}
+        {ms.map(m => <text key={m} x={X(m)} y={H - 8} textAnchor="middle" fill={sel === m ? 'var(--text)' : 'var(--muted)'} fontWeight={sel === m ? 700 : 400} fontSize={fs}>{m < 1 ? '3M' : m + 'A'}</text>)}
+        {sel != null && <line x1={X(sel)} x2={X(sel)} y1={pt - 6} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" />}
         {series.map((s, k) => { const p = s.pts.filter(x => x.v != null); return <g key={k}>
-          <path d={p.map((x, i) => (i ? 'L' : 'M') + X(x.m) + ' ' + Y(x.v)).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" />
-          {p.map((x, i) => <g key={i}><circle cx={X(x.m)} cy={Y(x.v)} r="3.5" fill={s.color} /><text x={X(x.m)} y={Y(x.v) - 8} textAnchor="middle" fill={s.color} fontSize="10.5">{fmt(x.v, 2)}</text></g>)}
+          <path d={p.map((x, i) => (i ? 'L' : 'M') + X(x.m) + ' ' + Y(x.v)).join(' ')} fill="none" stroke={s.color} strokeWidth={s.dash ? 1.6 : 2.4} strokeDasharray={s.dash ? '5 4' : undefined} opacity={s.dash ? 0.85 : 1} />
+          {p.map((x, i) => <g key={i}><circle cx={X(x.m)} cy={Y(x.v)} r={s.dash ? 2.5 : 3.8} fill={s.color} />
+            {!s.dash && <text x={X(x.m)} y={below[labeled.indexOf(s) + '_' + x.m] ? Y(x.v) + fs + 6 : Y(x.v) - 8} textAnchor={x.m >= 30 ? 'end' : x.m < 1 ? 'start' : 'middle'} fill={s.color} fontSize={fs - 0.5} fontWeight="600">{fmt(x.v, 2)}</text>}</g>)}
         </g>; })}
       </svg>
-      <div className="legend">{series.map((s, i) => <span key={i} style={{ color: s.color }}>{s.label}</span>)}</div>
+      <div className="legend" style={{ flexWrap: 'wrap', rowGap: 2 }}>{series.map((s, i) => <span key={i} style={{ color: s.color, opacity: s.dash ? 0.85 : 1 }}>{s.label}</span>)}</div>
+      {sel != null ? (
+        <div style={{ marginTop: 6, fontSize: 12.5, background: 'var(--panel2)', borderRadius: 9, padding: '7px 10px', lineHeight: 1.55 }}>
+          <b>Scadenza {lab(sel)}</b>
+          {series.filter(s => !s.dash).map((s, i) => { const v = (s.pts.find(p => p.m === sel) || {}).v; const twin = series.find(o => o.dash && o.twin === s.twin); const old = twin && (twin.pts.find(p => p.m === sel) || {}).v; return v == null ? null : <div key={i}><span style={{ color: s.color, fontWeight: 700 }}>{s.short || s.label}</span> {fmt(v, 2)}%{old != null && <span className={sgn(v - old)}> ({fmtBp((v - old) * 100)} in 1 mese)</span>}</div>; })}
+        </div>
+      ) : <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>Tocca una scadenza per vedere valori e variazioni a 1 mese.</div>}
     </div>
   );
 }
@@ -1105,15 +1127,21 @@ function Settori({ M, onOpen }) {
 function Tassi({ M, ecb, onOpen }) {
   const us = UNIVERSE.tassi.map(t => ({ m: t.m, v: M[t.s] && M[t.s].price }));
   const usM = UNIVERSE.tassi.map(t => { const m = M[t.s]; return { m: t.m, v: m && m.closes && m.closes.length > 22 ? m.closes[m.closes.length - 22] : null }; });
-  const series = [{ label: 'Treasury USA (oggi)', color: '#60a5fa', pts: us }, { label: 'Treasury USA (1 mese fa)', color: '#7c93b3', pts: usM }];
-  if (ecb && ecb.curve) series.push({ label: 'Euro AAA (BCE)', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
+  const series = [{ label: 'Treasury USA', short: 'USA', twin: 'us', color: '#60a5fa', pts: us }, { label: 'USA 1 mese fa', twin: 'us', dash: true, color: '#7c93b3', pts: usM }];
+  if (ecb && ecb.curve) {
+    series.push({ label: 'Euro AAA (BCE)', short: 'Euro AAA', twin: 'eu', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
+    series.push({ label: 'Euro 1 mese fa', twin: 'eu', dash: true, color: '#7fbfb5', pts: ecb.curve.map(c => ({ m: c.m, v: c.v != null && c.chgM != null ? c.v - c.chgM / 100 : null })) });
+  }
+  const [full, setFull] = useState(false);
   const t10 = M['^TNX'], t3 = M['^IRX'];
   const irs = ecb && ecb.irs;
   return (
     <div>
       <div className="card">
-        <h3>Curve dei rendimenti</h3>
+        <h3>Curve dei rendimenti <span className="r"><button className="btn" style={{ padding: '4px 10px', fontSize: 13 }} onClick={() => setFull(true)} aria-label="Curve a schermo intero">⛶</button></span></h3>
         <YieldCurve series={series} />
+        {full && <FullChart onClose={() => setFull(false)} head={<div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>Curve dei rendimenti</b> <span className="muted" style={{ fontSize: 12.5 }}>Treasury USA ed Euro AAA, oggi e 1 mese fa</span></div>}
+          render={(w, h) => <YieldCurve series={series} width={w} height={Math.max(180, h + 10)} big />} />}
         <div className="stats">
           <div className="stat"><div className="k">Spread USA 10A-3M</div><div className={'v num ' + (t10 && t3 && t10.price - t3.price < 0 ? 'down' : '')}>{t10 && t3 ? fmt(t10.price - t3.price, 2) + ' pp' : '—'}</div></div>
           {ecb && ecb.curve && (() => { const a = ecb.curve.find(c => c.lab === '10A'), b = ecb.curve.find(c => c.lab === '2A'); return <div className="stat"><div className="k">Pendenza euro 10A-2A</div><div className="v num">{a && b && a.v != null && b.v != null ? fmt(a.v - b.v, 2) + ' pp' : '—'}</div></div>; })()}
