@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.13.1">
+<meta name="app-version" content="1.14.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -189,7 +189,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.13.1';
+const APP_VERSION = '1.14.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1837,6 +1837,22 @@ function pfMonteCarlo(v0, mensile, anni, mu, sig, n = 1500) {
   if (out[out.length - 1].t !== mesi) out.push({ t: mesi, p10: q(paths[mesi], 0.1), p50: q(paths[mesi], 0.5), p90: q(paths[mesi], 0.9), vers: v0 + mensile * mesi });
   return out;
 }
+/* grafico con pulsante "schermo intero": render(larghezza, altezza) disegna lo stesso grafico nelle due misure */
+function ChartFS({ title, extra, render }) {
+  const [full, setFull] = useState(false);
+  return (
+    <div>
+      {render(undefined, undefined)}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+        <button className="btn" style={{ padding: '4px 10px', fontSize: 12.5 }} onClick={() => setFull(true)} aria-label={'Schermo intero: ' + title}>⛶ Schermo intero</button>
+      </div>
+      {full && <FullChart onClose={() => setFull(false)}
+        head={<><div style={{ minWidth: 0 }}><b style={{ fontSize: 16 }}>{title}</b></div>{extra ? <div style={{ minWidth: 0 }}>{extra}</div> : null}</>}
+        render={(w, h) => render(w, Math.max(180, h + 26))} />}
+    </div>
+  );
+}
+
 function PfNum({ label, value, set, step = 1, suffix }) {
   return <div><label className="lbl">{label}</label><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="number" inputMode="decimal" step={step} value={value} onChange={e => set(e.target.value === '' ? '' : Number(e.target.value))} />{suffix && <span className="muted" style={{ whiteSpace: 'nowrap' }}>{suffix}</span>}</div></div>;
 }
@@ -1860,7 +1876,7 @@ function PfProiezione({ rows, tot, cfg, setCfg }) {
           <div className="stat"><div className="k">Volatilità attesa</div><div className="v">{fmtPct(sig, 1)} annua</div></div>
           <div className="stat"><div className="k">Versato in totale</div><div className="v num">{pfEur(fin.vers)}</div></div>
         </div>
-        <LineChart t={tt} c={pr.map(p => p.p50)} overlays={[{ c: pr.map(p => p.p90), color: '#22c55e', label: 'Scenario favorevole (10% migliori)' }, { c: pr.map(p => p.p10), color: '#ef4444', label: 'Scenario sfavorevole (10% peggiori)' }, { c: pr.map(p => p.vers), color: '#8796a5', label: 'Versato' }]} height={250} yFmt={v => fmt(v / 1000, 0) + 'k €'} />
+        <ChartFS title="Proiezione dei versamenti (Monte Carlo)" render={(w, h) => <LineChart t={tt} c={pr.map(p => p.p50)} overlays={[{ c: pr.map(p => p.p90), color: '#22c55e', label: 'Scenario favorevole (10% migliori)' }, { c: pr.map(p => p.p10), color: '#ef4444', label: 'Scenario sfavorevole (10% peggiori)' }, { c: pr.map(p => p.vers), color: '#8796a5', label: 'Versato' }]} width={w} height={h || 250} yFmt={v => fmt(v / 1000, 0) + 'k €'} />} />
       </div>
       <div className="card">
         <h3>Tra {anni} anni</h3>
@@ -1911,7 +1927,7 @@ function PfRischio({ rows, tot, M }) {
           <div className="tile"><div className="n">Perdita possibile in 1 mese</div><div className="p num down">{pfEurS(-var95)}</div><div className="c muted">VaR 95%: 1 mese su 20 va peggio</div></div>
           <div className="tile"><div className="n">Beta vs MSCI World</div><div className="p num">{hist && hist.beta != null ? fmt(hist.beta, 2) : '—'}</div><div className="c muted">1 = si muove come il mercato</div></div>
         </div>
-        {hist && <><LineChart t={hist.t} c={hist.curve.map(v => (v - 1))} baseline={0} height={200} yFmt={v => fmtPct(v, 0)} />
+        {hist && <><ChartFS title="Rischio: andamento a 12 mesi con i pesi di oggi" render={(w, h) => <LineChart t={hist.t} c={hist.curve.map(v => (v - 1))} baseline={0} width={w} height={h || 200} yFmt={v => fmtPct(v, 0)} />} />
           <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0', lineHeight: 1.4 }}>Andamento degli ultimi 12 mesi di un portafoglio con i tuoi pesi di oggi, ricostruito con i riferimenti di mercato (copre il {fmt(hist.copertura * 100, 0)}% del valore; senza effetto cambio). Serve a stimare il rischio, non è il tuo rendimento reale.</p></>}
         {!hist && <p className="muted">In attesa dei dati storici dei riferimenti di mercato…</p>}
       </div>
@@ -2283,10 +2299,10 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
       <div className="grid g3">
         <div className="card">
           <h3>Andamento <span className="r"><Seg opts={[['val', 'Valore'], ['rend', 'Rendimento vs mercato']]} val={vista} set={setVista} /></span></h3>
-          {vista === 'val'
-            ? <LineChart t={tt} c={cVal} overlays={[{ c: cVers, color: '#8796a5', label: 'Versato' }]} height={230} yFmt={v => fmt(v, 0) + ' €'} />
-            : <LineChart t={tt} c={rendSerie.map(v => v == null ? 0 : v)} baseline={0} height={230} yFmt={v => fmtPct(v, 1)}
-                overlays={[benchOver('URTH', '#60a5fa', 'MSCI World'), benchOver('AOR', '#f59e0b', 'Bilanciato 60/40')].filter(Boolean).concat([{ c: [], color: '#22c55e', label: 'Portafoglio (valore / versato)' }])} />}
+          <ChartFS title="Andamento del portafoglio" extra={<Seg opts={[['val', 'Valore'], ['rend', 'Rendimento vs mercato']]} val={vista} set={setVista} />} render={(w, h) => vista === 'val'
+            ? <LineChart t={tt} c={cVal} overlays={[{ c: cVers, color: '#8796a5', label: 'Versato' }]} width={w} height={h || 230} yFmt={v => fmt(v, 0) + ' €'} />
+            : <LineChart t={tt} c={rendSerie.map(v => v == null ? 0 : v)} baseline={0} width={w} height={h || 230} yFmt={v => fmtPct(v, 1)}
+                overlays={[benchOver('URTH', '#60a5fa', 'MSCI World'), benchOver('AOR', '#f59e0b', 'Bilanciato 60/40')].filter(Boolean).concat([{ c: [], color: '#22c55e', label: 'Portafoglio (valore / versato)' }])} />} />
           <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0', lineHeight: 1.4 }}>{vista === 'val' ? 'Valori di fine mese e date dei prezzi/valori inseriti nella Contabilità.' : 'Il rendimento del portafoglio è valore su versato (include l\'effetto dei versamenti nel tempo); gli indici sono in valuta locale, indicativi.'}</p>
         </div>
         <div className="card">
@@ -2370,7 +2386,7 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
             {dx.quote ? <div className="stat"><div className="k">Quote</div><div className="v num">{fmt(Number(dx.quote), 3)}</div></div> : null}
             {dx.ultimoPrezzo ? <div className="stat"><div className="k">Ultimo prezzo</div><div className="v num">{fmt(dx.ultimoPrezzo.prezzo, 3)} · {pfLbl(dx.ultimoPrezzo.data)}</div></div> : null}
           </div>
-          {dx.serie && <div style={{ marginTop: 10 }}><LineChart t={dx.serie.filter(p => p.vers || p.val).map(p => pfD(p.d))} c={dx.serie.filter(p => p.vers || p.val).map(p => p.val != null ? p.val : p.vers)} overlays={[{ c: dx.serie.filter(p => p.vers || p.val).map(p => p.vers), color: '#8796a5', label: 'Versato' }]} height={200} yFmt={v => fmt(v, 0) + ' €'} /></div>}
+          {dx.serie && <div style={{ marginTop: 10 }}><ChartFS title={dx.nome} render={(w, h) => <LineChart t={dx.serie.filter(p => p.vers || p.val).map(p => pfD(p.d))} c={dx.serie.filter(p => p.vers || p.val).map(p => p.val != null ? p.val : p.vers)} overlays={[{ c: dx.serie.filter(p => p.vers || p.val).map(p => p.vers), color: '#8796a5', label: 'Versato' }]} width={w} height={h || 200} yFmt={v => fmt(v, 0) + ' €'} />} /></div>}
           {dx.serie && <><label className="lbl">Riferimento di mercato (per confronto, composizione e segnali)</label>
           <select value={dx.px} onChange={e => setProxy(dx.id, e.target.value)}>{PF_PROXY.map(([s, n, c]) => <option key={s} value={s}>{n}{s ? ' — ' + c : ''}</option>)}</select>
           {dx.px && M[dx.px] && <div className="stats">{PERF_OPTS.map(([k, l]) => <div className="stat" key={k}><div className="k">{l} riferimento</div><div className={'v ' + sgn(M[dx.px].perf[k])}>{fmtPct(M[dx.px].perf[k], 1)}</div></div>)}<div className="stat"><div className="k">Trend</div><div className="v">{M[dx.px].trend ? TREND_LABEL[M[dx.px].trend] : '—'}</div></div></div>}
