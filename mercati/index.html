@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.14.0">
+<meta name="app-version" content="1.14.1">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -27,6 +27,7 @@
   color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;font-feature-settings:"tnum" 1,"cv11" 1;transition:background .2s,color .2s}
 button{font:inherit;color:inherit;cursor:pointer}
 input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;width:100%}
@@ -158,6 +159,12 @@ table.t tr.click{cursor:pointer}
 @keyframes pulse{0%{background:rgba(45,212,191,.18)}100%{background:transparent}}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
+.movs{display:flex;flex-direction:column}
+.mov{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border)}
+.mov:last-child{border-bottom:none}
+.mov .md{font-size:12.5px;font-weight:600}
+.mov .mt{font-size:11.5px;color:var(--muted);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mov .ma{margin-left:auto;font-size:13px;font-weight:700;white-space:nowrap}
 .pdf-root{position:absolute;left:0;top:0;width:794px;padding:20px 17px;z-index:1;pointer-events:none}
 .pdfmode{--bg:#ffffff;--panel:#ffffff;--panel2:#f3f6f9;--border:#e3e8ef;--text:#0f172a;--muted:#5b6b7f;--accent:#0d9488;--onaccent:#fff;--up:#15803d;--down:#dc2626;--warn:#b45309;--blue:#2563eb;--grid:#e8edf3;--grid2:#cbd5e1;--tip:#fff;--shadow:none;background:#fff;color:var(--text);font-size:13px}
 .pdfmode .card{box-shadow:none;margin-top:10px}
@@ -189,7 +196,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -2391,8 +2398,12 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
           <select value={dx.px} onChange={e => setProxy(dx.id, e.target.value)}>{PF_PROXY.map(([s, n, c]) => <option key={s} value={s}>{n}{s ? ' — ' + c : ''}</option>)}</select>
           {dx.px && M[dx.px] && <div className="stats">{PERF_OPTS.map(([k, l]) => <div className="stat" key={k}><div className="k">{l} riferimento</div><div className={'v ' + sgn(M[dx.px].perf[k])}>{fmtPct(M[dx.px].perf[k], 1)}</div></div>)}<div className="stat"><div className="k">Trend</div><div className="v">{M[dx.px].trend ? TREND_LABEL[M[dx.px].trend] : '—'}</div></div></div>}
           {dx.px && <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={() => { setDet(null); onOpen(dx.px); }}>Apri il grafico del riferimento</button></div>}</>}
-          {dx.mov && dx.mov.length > 0 && <><label className="lbl">Movimenti dalla Contabilità</label>
-            <table className="t"><tbody>{dx.mov.slice(0, 30).map((m, i) => <tr key={i}><td>{pfLbl(m.data)} <span className="muted" style={{ fontSize: 11.5 }}>{m.descr}</span></td><td className={sgn(m.imp)}>{pfEurS(m.imp, 2)}</td></tr>)}</tbody></table></>}
+          {dx.mov && dx.mov.length > 0 && <><label className="lbl">Movimenti dalla Contabilità <span style={{ fontWeight: 400 }}>· {dx.mov.length}</span></label>
+            <div className="movs">{dx.mov.slice(0, 30).map((m, i) => (
+              <div className="mov" key={i}>
+                <div style={{ minWidth: 0 }}><div className="md">{pfLbl(m.data)}</div><div className="mt">{m.descr}</div></div>
+                <div className={'ma num ' + sgn(m.imp)}>{pfEurS(m.imp, 2)}</div>
+              </div>))}</div></>}
         </div>
       </div>}
     </div>
