@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.15.0">
+<meta name="app-version" content="1.15.1">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -199,7 +199,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.15.1';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -344,17 +344,19 @@ const PUBLIC_PROXIES = [
 ];
 const sparkSaved = LS.get('mercati_spark2', null);
 const NET = { lastSource: '', penalty: {}, consecFail: 0, log: [], sparkOk: 0, sparkFail: 0, spark: sparkSaved && Date.now() - sparkSaved.t < 864e5 ? sparkSaved.v : null };
-/* Worker: quello di Mercati se impostato, altrimenti quello già configurato in Listino (stesso sito) */
-/* il tuo Worker Cloudflare di Rassegna: serve già i grafici Yahoo ed è sullo stesso sito */
+/* Worker: quello impostato a mano, altrimenti il Worker di Mercati (con autenticazione Yahoo per i bilanci),
+   con quello di Rassegna come riserva */
+const MERCATI_PROXY = 'https://mercati-proxy.davide-lodi18.workers.dev/?url=';
 const RASSEGNA_PROXY = 'https://rassegna-proxy.davide-lodi18.workers.dev/?url=';
-function workerBase() {
-  const st = getSettings();
-  if (st.proxy && st.proxy.trim()) return st.proxy.trim();
-  const l = LS.get('listino.proxyCustom', '');
-  if (typeof l === 'string' && /^https:\/\//.test(l.trim())) return l.trim();
-  return st.noRassegna ? '' : RASSEGNA_PROXY;
+function workerBases() {
+  const st = getSettings(); const out = [];
+  if (st.proxy && st.proxy.trim()) out.push(st.proxy.trim());
+  out.push(MERCATI_PROXY);
+  if (!st.noRassegna) out.push(RASSEGNA_PROXY);
+  return Array.from(new Set(out));
 }
-const workerName = () => { const st = getSettings(); return st.proxy && st.proxy.trim() ? 'Worker Mercati' : workerBase() === RASSEGNA_PROXY ? 'Worker Rassegna' : workerBase() ? 'Worker Listino' : ''; };
+const workerBase = () => workerBases()[0] || '';
+const workerName = (b) => { b = b || workerBase(); return b === MERCATI_PROXY ? 'Worker Mercati' : b === RASSEGNA_PROXY ? 'Worker Rassegna' : 'Worker personale'; };
 const workerUrl = (b, u) => (/[?&]url=$/.test(b) ? b : b + (b.includes('?') ? '&' : '?') + 'url=') + encodeURIComponent(u);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -373,7 +375,7 @@ function pump() {
 async function rawFetch(url, type, direct) {
   const attempts = [];
   if (direct) attempts.push({ id: 'diretto', u: url });
-  const w = workerBase(); if (w) attempts.push({ id: 'Worker', u: workerUrl(w, url) });
+  workerBases().forEach((w, i) => attempts.push({ id: i ? 'Worker' + (i + 1) : 'Worker', u: workerUrl(w, url), wb: w }));
   if (getSettings().usePublic) {
     const pref = LS.get('listino.proxy', '');
     const now = Date.now();
@@ -382,18 +384,18 @@ async function rawFetch(url, type, direct) {
   }
   const errs = [];
   for (const a of attempts) {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), a.id === 'Worker' ? 12000 : 8000);
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), a.wb ? 12000 : 8000);
     try {
       const r = await fetch(a.u, { signal: c.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const txt = await r.text();
       if (type === 'xml' && !/<(rss|feed|channel|item)[\s>]/i.test(txt)) { errs.push(a.id + ': non è un feed'); continue; }
       const out = type === 'json' ? JSON.parse(txt) : txt;
-      delete NET.penalty[a.id]; NET.lastSource = a.id; NET.consecFail = 0;
+      delete NET.penalty[a.id]; NET.lastSource = a.wb ? workerName(a.wb) : a.id; NET.consecFail = 0;
       return out;
     } catch (e) {
       errs.push(a.id + ': ' + (e.name === 'AbortError' ? 'timeout' : e.message));
-      if (a.id !== 'Worker' && a.id !== 'diretto') NET.penalty[a.id] = Date.now() + 5 * 60000;
+      if (!a.wb && a.id !== 'diretto') NET.penalty[a.id] = Date.now() + 5 * 60000;
     } finally { clearTimeout(t); }
   }
   NET.consecFail++;
@@ -1473,7 +1475,8 @@ const fmtBig = (v, cur) => {
 };
 const ratio = (a, b) => (a != null && b != null && isFinite(a) && isFinite(b) && b !== 0) ? a / b : null;
 const FUND_YF = {
-  rev: 'TotalRevenue', gp: 'GrossProfit', op: 'OperatingIncome', ebitda: 'EBITDA', ni: 'NetIncomeCommonStockholders', ni2: 'NetIncome',
+  rev: 'OperatingRevenue', rev2: 'TotalRevenue', gp: 'GrossProfit', op: 'OperatingIncome', op2: 'EBIT', ebitda: 'NormalizedEBITDA', ebitda2: 'EBITDA', da: 'ReconciledDepreciation',
+  ni: 'NetIncomeCommonStockholders', ni2: 'NetIncome',
   eps: 'DilutedEPS', ocf: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', debt: 'TotalDebt',
   cash: 'CashAndCashEquivalents', cash2: 'CashCashEquivalentsAndShortTermInvestments', eq: 'StockholdersEquity', netDebt: 'NetDebt',
   shares: 'OrdinarySharesNumber', shares2: 'DilutedAverageShares', div: 'CashDividendsPaid',
@@ -1491,12 +1494,15 @@ async function fundYahoo(sym) {
     const type = r.meta && r.meta.type && r.meta.type[0]; const k = inv[type]; if (!k || !r[type]) return;
     r[type].forEach(p => { if (!p || !p.reportedValue) return; const y = p.asOfDate; (byYear[y] = byYear[y] || { end: y })[k] = p.reportedValue.raw; if (p.currencyCode) cur = p.currencyCode; });
   });
-  const years = Object.values(byYear).sort((a, b) => a.end < b.end ? -1 : 1).map(y => ({
-    end: y.end, rev: y.rev, gp: y.gp, op: y.op, ebitda: y.ebitda, ni: y.ni != null ? y.ni : y.ni2, eps: y.eps, ocf: y.ocf,
+  const years = Object.values(byYear).sort((a, b) => a.end < b.end ? -1 : 1).map(y => {
+    const rev = y.rev != null ? y.rev : y.rev2, op = y.op != null ? y.op : y.op2, ni = y.ni != null ? y.ni : y.ni2, sh = y.shares || y.shares2;
+    return {
+    end: y.end, rev, gp: y.gp, op, ebitda: y.ebitda != null ? y.ebitda : y.ebitda2 != null ? y.ebitda2 : (op != null && y.da != null ? op + Math.abs(y.da) : null),
+    ni, eps: y.eps != null ? y.eps : (ni != null && sh ? ni / sh : null), ocf: y.ocf,
     capex: y.capex != null ? -Math.abs(y.capex) : null, fcf: y.fcf != null ? y.fcf : (y.ocf != null && y.capex != null ? y.ocf - Math.abs(y.capex) : null),
     debt: y.debt, cash: y.cash != null ? y.cash : y.cash2, eq: y.eq, netDebt: y.netDebt != null ? y.netDebt : (y.debt != null ? y.debt - (y.cash != null ? y.cash : y.cash2 || 0) : null),
-    shares: y.shares || y.shares2, dps: y.div != null && (y.shares || y.shares2) ? Math.abs(y.div) / (y.shares || y.shares2) : null,
-  })).filter(y => y.rev != null || y.ni != null);
+    shares: sh, dps: y.div != null && sh ? Math.abs(y.div) / sh : null,
+  }; }).filter(y => y.rev != null || y.ni != null);
   if (!years.length) throw new Error('Yahoo: bilanci non disponibili per questo titolo');
   return { years: years.slice(-5), cur: cur || 'USD', src: 'Yahoo Finance' };
 }
@@ -1793,12 +1799,12 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
         </div>
         <label className="lbl">URL del tuo Worker Cloudflare (proxy dati, gratuito)</label>
         <input placeholder="https://mercati-proxy.TUONOME.workers.dev" value={s.proxy} onChange={e => setS({ ...s, proxy: e.target.value })} />
-        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Se lasci vuoto, Mercati usa il Worker di Listino (se impostato) o quello di Rassegna. Senza Worker l'app usa proxy pubblici gratuiti (allorigins, codetabs, corsproxy), più lenti e a volte bloccati. Con il Worker i dati arrivano più veloci e affidabili, con cache di 30 secondi.</p>
+        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Se lasci vuoto, Mercati usa il suo Worker (mercati-proxy, con i bilanci Yahoo) e, se non risponde, quello di Rassegna; poi i proxy pubblici gratuiti, più lenti e a volte bloccati.</p>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" style={{ width: 'auto' }} checked={s.usePublic} onChange={e => setS({ ...s, usePublic: e.target.checked })} /> Usa i proxy pubblici come riserva</label>
         <div className="btns" style={{ marginTop: 10 }}><button className="btn" onClick={doTest}>Prova connessione</button></div>
         {test && <p className="muted" style={{ fontSize: 12.5 }}>{test}</p>}
         <label className="lbl">Diagnostica</label>
-        <p className="muted" style={{ fontSize: 12, margin: '0 0 6px' }}>Fonte: {NET.lastSource || '—'}{workerBase() ? ' (' + workerName() + ')' : ' (nessun Worker)'} · gruppi ok {NET.sparkOk}, falliti {NET.sparkFail} · modalità {NET.spark === false ? 'un titolo alla volta' : 'a gruppi'}</p>
+        <p className="muted" style={{ fontSize: 12, margin: '0 0 6px' }}>Fonte: {NET.lastSource || '—'} · gruppi ok {NET.sparkOk}, falliti {NET.sparkFail} · modalità {NET.spark === false ? 'un titolo alla volta' : 'a gruppi'}</p>
         {NET.log.length ? <div style={{ fontSize: 11.5, background: 'var(--panel2)', borderRadius: 8, padding: '6px 8px', maxHeight: 160, overflow: 'auto' }}>{NET.log.map((l, i) => <div key={i} style={{ padding: '2px 0' }}><span className="muted">{l.t}</span> {l.what}: {l.msg}</div>)}</div> : <p className="muted" style={{ fontSize: 12 }}>Nessun errore registrato.</p>}
         <div className="btns" style={{ marginTop: 6 }}><button className="btn" onClick={() => copyText(JSON.stringify({ v: APP_VERSION, src: NET.lastSource, worker: !!workerBase(), sparkOk: NET.sparkOk, sparkFail: NET.sparkFail, spark: NET.spark, log: NET.log }, null, 1)).then(() => toast('Diagnostica copiata'))}>Copia diagnostica</button></div>
         <label className="lbl">Aggiornamento automatico prezzi</label>
@@ -2771,7 +2777,7 @@ function App() {
       <header className="top">
         <div className="hrow">
           <div className="brand"><svg className="logo" viewBox="0 0 110 110" aria-hidden="true"><rect width="110" height="110" rx="24" fill="#ffffff" /><rect x="18" y="68" width="14" height="18" rx="3" fill="#0d9488" /><rect x="38" y="56" width="14" height="30" rx="3" fill="#0d9488" /><rect x="58" y="60" width="14" height="26" rx="3" fill="#0d9488" /><rect x="78" y="40" width="14" height="46" rx="3" fill="#0d9488" /><polyline points="22,58 44,46 64,50 85,28" fill="none" stroke="#0f172a" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="85" cy="28" r="6" fill="#0f172a" /></svg>Mercati</div>
-          <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'diretto' ? ' · ' + (NET.lastSource === 'Worker' ? workerName().replace('Worker ', 'W. ') : NET.lastSource) : ''}</span></div>
+          <div className="status"><div className={'dot ' + dotCls} /><span>{progress ? `carico ${progress.ph} ${Math.min(progress.n, progress.tot)}/${progress.tot}` : ts.i ? 'agg. ' + fmtTime(new Date(ts.i)) : busy ? 'carico…' : '—'}{NET.lastSource && NET.lastSource !== 'diretto' ? ' · ' + NET.lastSource.replace('Worker ', 'W. ') : ''}</span></div>
           <button className="iconbtn" onClick={() => setShowSearch(true)} title="Cerca" aria-label="Cerca titoli"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><line x1="16.5" y1="16.5" x2="21" y2="21" /></svg></button>
           <button className={'iconbtn' + (busy ? ' spin' : '')} onClick={() => refresh(true)} title="Aggiorna"><span>↻</span></button>
           <button className="iconbtn" onClick={() => setShowSet(true)} title="Impostazioni">⚙︎</button>
