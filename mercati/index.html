@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.15.1">
+<meta name="app-version" content="1.15.2">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -199,7 +199,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.15.1';
+const APP_VERSION = '1.15.2';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -485,9 +485,24 @@ async function loadChart(symbol, range, interval) {
   if (!r) throw new Error('Nessun dato');
   return fromChart(r);
 }
+/* due ricerche in parallelo (Italia e mondo), poi ordine: parola esatta, Milano, Europa, resto */
+const EU_EX = ['PAR', 'GER', 'FRA', 'AMS', 'MCE', 'LSE', 'EBS', 'VIE', 'BRU', 'LIS', 'CPH', 'STO', 'HEL', 'OSL', 'DUS', 'MUN', 'STU', 'HAM', 'BER', 'IOB', 'ISE', 'ATH', 'WSE'];
 async function searchYahoo(q) {
-  const j = await fetchVia(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=10&newsCount=0&lang=it-IT`, { prio: 0 });
-  return (j.quotes || []).filter(x => x.symbol).map(x => ({ s: x.symbol, n: x.shortname || x.longname || x.symbol, ex: x.exchDisp || x.exchange || '', type: x.typeDisp || x.quoteType || '' }));
+  const base = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=15&newsCount=0&lang=it-IT`;
+  const runs = await Promise.all([base + '&region=IT', base + '&region=US'].map(u => fetchVia(u, { prio: 0 }).then(j => j.quotes || []).catch(() => null)));
+  if (runs.every(r => r === null)) throw new Error('ricerca non disponibile');
+  const seen = new Map();
+  runs.forEach((list, ri) => (list || []).forEach((x, i) => { if (x.symbol && !seen.has(x.symbol)) seen.set(x.symbol, { x, ord: i + ri * 0.5 }); }));
+  const words = norm(q).split(/\s+/).filter(Boolean);
+  const rank = ({ x, ord }) => {
+    const name = norm((x.shortname || '') + ' ' + (x.longname || '')).split(/[^a-z0-9]+/); const sym = norm(x.symbol);
+    const exact = words.every(w => name.includes(w) || sym.split('.')[0] === w) ? 0 : 1;
+    const area = x.exchange === 'MIL' ? 0 : EU_EX.includes(x.exchange) ? 1 : 2;
+    const tipo = /EQUITY|ETF/.test(x.quoteType || '') ? 0 : 1;
+    return exact * 100 + area * 10 + tipo * 5 + ord * 0.1;
+  };
+  return Array.from(seen.values()).sort((a, b) => rank(a) - rank(b)).slice(0, 15)
+    .map(({ x }) => ({ s: x.symbol, n: x.shortname || x.longname || x.symbol, ex: x.exchDisp || x.exchange || '', type: x.typeDisp || x.quoteType || '' }));
 }
 
 /* ---- Notizie (RSS) ---- */
@@ -1412,7 +1427,8 @@ const rememberName = (sym, n) => { if (n && n !== sym && !ITEM[sym] && !HOLD_NAM
 const norm = x => (x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 function SearchSheet({ wl, onPick, onClose }) {
   const [q, setQ] = useState(''); const [res, setRes] = useState([]); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const recent = LS.get('mercati_recent', []);
+  const [recent, setRecent] = useState(() => LS.get('mercati_recent', []));
+  const saveRecent = v => { setRecent(v); LS.set('mercati_recent', v); };
   const inp = useRef(null);
   useEffect(() => { setTimeout(() => inp.current && inp.current.focus(), 80); }, []);
   const local = useMemo(() => {
@@ -1435,15 +1451,18 @@ function SearchSheet({ wl, onPick, onClose }) {
   const remote = res.filter(r => !localSet.has(r.s));
   const pick = r => {
     rememberName(r.s, r.n);
-    LS.set('mercati_recent', [{ s: r.s, n: r.n }].concat(recent.filter(x => x.s !== r.s)).slice(0, 8));
+    saveRecent([{ s: r.s, n: r.n }].concat(recent.filter(x => x.s !== r.s)).slice(0, 8));
     onPick(r.s);
   };
   const first = local[0] || remote[0];
-  const Row = ({ r }) => (
-    <button className="row" style={{ gridTemplateColumns: '1fr auto' }} onClick={() => pick(r)}>
-      <div style={{ minWidth: 0 }}><div className="nm">{r.n}</div><div className="sy">{r.s}{r.type ? ' · ' + r.type : ''}</div></div>
-      <div className="muted" style={{ fontSize: 11.5, textAlign: 'right' }}>{r.ex}</div>
-    </button>);
+  const Row = ({ r, onDel }) => (
+    <div style={{ display: 'flex', alignItems: 'center' }}>
+      <button className="row" style={{ gridTemplateColumns: '1fr auto', flex: 1, minWidth: 0 }} onClick={() => pick(r)}>
+        <div style={{ minWidth: 0 }}><div className="nm">{r.n}</div><div className="sy">{r.s}{r.type ? ' · ' + r.type : ''}</div></div>
+        <div className="muted" style={{ fontSize: 11.5, textAlign: 'right' }}>{r.ex}</div>
+      </button>
+      {onDel && <button className="iconbtn" style={{ width: 28, height: 28, fontSize: 12, marginLeft: 6, flexShrink: 0 }} onClick={onDel} aria-label={'Togli ' + r.n + ' dalla cronologia'}>✕</button>}
+    </div>);
   return (
     <div className="overlay" onClick={onClose}>
       <div className="sheet" onClick={e => e.stopPropagation()} style={{ minHeight: '60vh' }}>
@@ -1451,7 +1470,7 @@ function SearchSheet({ wl, onPick, onClose }) {
           <input ref={inp} placeholder="Cerca titolo, ETF, indice, valuta… (es. Ferrari, VWCE, oro)" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && first) pick(first); if (e.key === 'Escape') onClose(); }} style={{ fontSize: 16 }} />
           <button className="iconbtn close" onClick={onClose} aria-label="Chiudi ricerca">✕</button>
         </div>
-        {!q.trim() && recent.length > 0 && <><h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '6px 0' }}>Aperti di recente</h3><div className="rows">{recent.map(r => <Row key={r.s} r={{ ...r, ex: '' }} />)}</div></>}
+        {!q.trim() && recent.length > 0 && <><h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '6px 0', display: 'flex', alignItems: 'center' }}>Aperti di recente <button className="btn" style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: 12, textTransform: 'none', letterSpacing: 0 }} onClick={() => saveRecent([])}>Cancella cronologia</button></h3><div className="rows">{recent.map(r => <Row key={r.s} r={{ ...r, ex: '' }} onDel={() => saveRecent(recent.filter(x => x.s !== r.s))} />)}</div></>}
         {!q.trim() && !recent.length && <p className="muted">Scrivi il nome o il simbolo: trovi i titoli già nell'app e tutti quelli quotati su Yahoo Finance (azioni, ETF, fondi, indici, valute, crypto).</p>}
         {local.length > 0 && <><h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '8px 0 2px' }}>Nell'app</h3><div className="rows">{local.map(r => <Row key={r.s} r={r} />)}</div></>}
         {q.trim().length >= 2 && (busy || remote.length > 0) && <h3 style={{ fontSize: 12, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.8px', margin: '12px 0 2px' }}>Tutti i mercati {busy && <span style={{ textTransform: 'none', letterSpacing: 0 }}>· ricerca…</span>}</h3>}
