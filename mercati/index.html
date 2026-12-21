@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.14.2">
+<meta name="app-version" content="1.15.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -162,6 +162,7 @@ table.t tr.click{cursor:pointer}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
 .movs{display:flex;flex-direction:column}
+.fundt td,.fundt th{white-space:nowrap}
 .mov{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border)}
 .mov:last-child{border-bottom:none}
 .mov .md{font-size:12.5px;font-weight:600}
@@ -198,7 +199,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.15.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1459,11 +1460,213 @@ function SearchSheet({ wl, onPick, onClose }) {
   );
 }
 
+/* =========================================================
+   BILANCIO: fatturato, margini, debito, multipli
+   Fonti: Yahoo fundamentals (tutte le borse) → SEC EDGAR (società USA, gratis, senza chiave)
+   ========================================================= */
+const fmtBig = (v, cur) => {
+  if (v == null || !isFinite(v)) return '—';
+  const a = Math.abs(v), c = cur ? ' ' + (cur === 'EUR' ? '€' : cur === 'USD' ? '$' : cur) : '';
+  if (a >= 1e9) return fmt(v / 1e9, a >= 1e11 ? 0 : 1) + ' mld' + c;
+  if (a >= 1e6) return fmt(v / 1e6, a >= 1e8 ? 0 : 1) + ' mln' + c;
+  return fmt(v, 0) + c;
+};
+const ratio = (a, b) => (a != null && b != null && isFinite(a) && isFinite(b) && b !== 0) ? a / b : null;
+const FUND_YF = {
+  rev: 'TotalRevenue', gp: 'GrossProfit', op: 'OperatingIncome', ebitda: 'EBITDA', ni: 'NetIncomeCommonStockholders', ni2: 'NetIncome',
+  eps: 'DilutedEPS', ocf: 'OperatingCashFlow', capex: 'CapitalExpenditure', fcf: 'FreeCashFlow', debt: 'TotalDebt',
+  cash: 'CashAndCashEquivalents', cash2: 'CashCashEquivalentsAndShortTermInvestments', eq: 'StockholdersEquity', netDebt: 'NetDebt',
+  shares: 'OrdinarySharesNumber', shares2: 'DilutedAverageShares', div: 'CashDividendsPaid',
+};
+async function fundYahoo(sym) {
+  const now = Math.floor(Date.now() / 1000), from = now - 6 * 365 * 86400;
+  const types = Object.values(FUND_YF).map(t => 'annual' + t).join(',');
+  const url = `https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${encodeURIComponent(sym)}?symbol=${encodeURIComponent(sym)}&type=${types}&period1=${from}&period2=${now}&lang=en-US&region=US`;
+  const j = await fetchVia(url, { prio: 0.5 });
+  const res = j && j.timeseries && j.timeseries.result;
+  if (!res || !res.length) throw new Error((j && j.timeseries && j.timeseries.error && j.timeseries.error.description) || (j && j.finance && j.finance.error && j.finance.error.description) || 'Yahoo: nessun dato');
+  const byYear = {}; let cur = null;
+  const inv = Object.fromEntries(Object.entries(FUND_YF).map(([k, v]) => ['annual' + v, k]));
+  res.forEach(r => {
+    const type = r.meta && r.meta.type && r.meta.type[0]; const k = inv[type]; if (!k || !r[type]) return;
+    r[type].forEach(p => { if (!p || !p.reportedValue) return; const y = p.asOfDate; (byYear[y] = byYear[y] || { end: y })[k] = p.reportedValue.raw; if (p.currencyCode) cur = p.currencyCode; });
+  });
+  const years = Object.values(byYear).sort((a, b) => a.end < b.end ? -1 : 1).map(y => ({
+    end: y.end, rev: y.rev, gp: y.gp, op: y.op, ebitda: y.ebitda, ni: y.ni != null ? y.ni : y.ni2, eps: y.eps, ocf: y.ocf,
+    capex: y.capex != null ? -Math.abs(y.capex) : null, fcf: y.fcf != null ? y.fcf : (y.ocf != null && y.capex != null ? y.ocf - Math.abs(y.capex) : null),
+    debt: y.debt, cash: y.cash != null ? y.cash : y.cash2, eq: y.eq, netDebt: y.netDebt != null ? y.netDebt : (y.debt != null ? y.debt - (y.cash != null ? y.cash : y.cash2 || 0) : null),
+    shares: y.shares || y.shares2, dps: y.div != null && (y.shares || y.shares2) ? Math.abs(y.div) / (y.shares || y.shares2) : null,
+  })).filter(y => y.rev != null || y.ni != null);
+  if (!years.length) throw new Error('Yahoo: bilanci non disponibili per questo titolo');
+  return { years: years.slice(-5), cur: cur || 'USD', src: 'Yahoo Finance' };
+}
+/* ---- SEC EDGAR (solo società quotate negli USA) ---- */
+async function secCik(sym) {
+  let cache = LS.get('mercati_sec_tickers', null);
+  if (!cache || Date.now() - cache.t > 7 * 864e5) {
+    const j = await fetchVia('https://www.sec.gov/files/company_tickers.json', { prio: 0.5 });
+    const map = {}; Object.values(j || {}).forEach(x => { if (x && x.ticker) map[String(x.ticker).toUpperCase()] = x.cik_str; });
+    if (!Object.keys(map).length) throw new Error('SEC: elenco società non disponibile');
+    cache = { t: Date.now(), map }; LS.set('mercati_sec_tickers', cache);
+  }
+  const t = sym.toUpperCase().replace(/\./g, '-');
+  return cache.map[t] || cache.map[t.replace(/-/g, '.')] || null;
+}
+async function fundSEC(sym) {
+  if (/[.^=]/.test(sym) && !/^[A-Z]+-[A-Z]$/.test(sym)) throw new Error('SEC: solo titoli USA');
+  const cik = await secCik(sym); if (!cik) throw new Error('SEC: società non trovata');
+  const j = await fetchVia(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(cik).padStart(10, '0')}.json`, { prio: 0.5 });
+  const g = (j && j.facts && j.facts['us-gaap']) || {}; const dei = (j && j.facts && j.facts.dei) || {};
+  const annual = (tags, unit = 'USD', flow = true) => {
+    const out = {};
+    tags.forEach(tag => {
+      const arr = g[tag] && g[tag].units && g[tag].units[unit]; if (!arr) return;
+      arr.forEach(x => {
+        if (!/^10-K/.test(x.form || '') || x.fp !== 'FY') return;
+        if (flow) { if (!x.start) return; const d = (Date.parse(x.end) - Date.parse(x.start)) / 864e5; if (d < 340 || d > 380) return; }
+        const y = x.end; if (out[y] == null || (x.filed && x.filed > (out['_f' + y] || ''))) { if (out[y] == null || tags.indexOf(tag) <= (out['_t' + y] ?? 99)) { out[y] = x.val; out['_f' + y] = x.filed; out['_t' + y] = tags.indexOf(tag); } }
+      });
+    });
+    Object.keys(out).forEach(k => { if (k[0] === '_') delete out[k]; });
+    return out;
+  };
+  const S = {
+    rev: annual(['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax']),
+    gp: annual(['GrossProfit']), op: annual(['OperatingIncomeLoss']), ni: annual(['NetIncomeLoss', 'ProfitLoss']),
+    da: annual(['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndAccretionNet']),
+    eps: annual(['EarningsPerShareDiluted', 'EarningsPerShareBasic'], 'USD/shares'), dps: annual(['CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid'], 'USD/shares'),
+    ocf: annual(['NetCashProvidedByUsedInOperatingActivities']), capex: annual(['PaymentsToAcquirePropertyPlantAndEquipment']),
+    cash: annual(['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'], 'USD', false),
+    ltd: annual(['LongTermDebtNoncurrent', 'LongTermDebt'], 'USD', false), std: annual(['LongTermDebtCurrent', 'DebtCurrent'], 'USD', false),
+    stb: annual(['ShortTermBorrowings', 'CommercialPaper'], 'USD', false), eq: annual(['StockholdersEquity'], 'USD', false),
+    sh: annual(['WeightedAverageNumberOfDilutedSharesOutstanding'], 'shares'),
+  };
+  const ends = Object.keys(S.rev).length ? Object.keys(S.rev) : Object.keys(S.ni);
+  const years = ends.sort().slice(-5).map(e => {
+    const debt = (S.ltd[e] || 0) + (S.std[e] || 0) + (S.stb[e] || 0);
+    const y = { end: e, rev: S.rev[e], gp: S.gp[e], op: S.op[e], ni: S.ni[e], eps: S.eps[e], dps: S.dps[e], ocf: S.ocf[e], capex: S.capex[e] != null ? -S.capex[e] : null, cash: S.cash[e], eq: S.eq[e], shares: S.sh[e] };
+    y.debt = (S.ltd[e] != null || S.std[e] != null || S.stb[e] != null) ? debt : null;
+    y.ebitda = y.op != null && S.da[e] != null ? y.op + S.da[e] : null;
+    y.fcf = y.ocf != null && y.capex != null ? y.ocf + y.capex : null;
+    y.netDebt = y.debt != null ? y.debt - (y.cash || 0) : null;
+    return y;
+  });
+  if (!years.length) throw new Error('SEC: dati non disponibili');
+  const so = dei.EntityCommonStockSharesOutstanding && dei.EntityCommonStockSharesOutstanding.units && dei.EntityCommonStockSharesOutstanding.units.shares;
+  if (so && so.length) years[years.length - 1].sharesOut = so.sort((a, b) => a.end < b.end ? -1 : 1)[so.length - 1].val;
+  return { years, cur: 'USD', src: 'SEC EDGAR', name: j.entityName };
+}
+async function loadFundamentals(sym) {
+  const key = 'mercati_fund_' + sym; const c = LS.get(key, null);
+  if (c && Date.now() - c.t < 864e5) return c.d;
+  const errs = [];
+  for (const f of [fundYahoo, fundSEC]) {
+    try { const d = await f(sym); LS.set(key, { t: Date.now(), d }); return d; } catch (e) { errs.push(e.message); }
+  }
+  throw new Error(errs.join(' · '));
+}
+/* indicatori calcolati: crescita, margini, leva, multipli sul prezzo di oggi */
+function fundMetrics(F, price, priceCur) {
+  const ys = F.years; const L = ys[ys.length - 1], P = ys[ys.length - 2];
+  const sameCur = !priceCur || !F.cur || priceCur === F.cur || (priceCur === 'GBp' && F.cur === 'GBP');
+  const px = priceCur === 'GBp' ? price / 100 : price;
+  const shares = L.sharesOut || L.shares;
+  const mcap = sameCur && px && shares ? px * shares : null;
+  const ev = mcap != null && L.netDebt != null ? mcap + L.netDebt : null;
+  const out = {
+    L, P, mcap, ev,
+    g: ratio(L.rev, P && P.rev) != null ? L.rev / P.rev - 1 : null,
+    cagr: ys.length >= 3 && ys[0].rev > 0 && L.rev > 0 ? Math.pow(L.rev / ys[0].rev, 1 / (ys.length - 1)) - 1 : null,
+    gm: ratio(L.gp, L.rev), om: ratio(L.op, L.rev), em: ratio(L.ebitda, L.rev), nm: ratio(L.ni, L.rev), fcfm: ratio(L.fcf, L.rev),
+    roe: ratio(L.ni, L.eq), lev: L.netDebt != null && L.ebitda > 0 ? L.netDebt / L.ebitda : null,
+    pe: sameCur && L.eps > 0 && px ? px / L.eps : (mcap && L.ni > 0 ? mcap / L.ni : null),
+    evEbitda: ev != null && L.ebitda > 0 ? ev / L.ebitda : null, ps: mcap && L.rev > 0 ? mcap / L.rev : null,
+    pb: mcap && L.eq > 0 ? mcap / L.eq : null, fcfy: mcap && L.fcf != null ? L.fcf / mcap : null,
+    dy: sameCur && px && L.dps > 0 ? L.dps / px : null, sameCur,
+  };
+  return out;
+}
+function FundBars({ ys, cur }) {
+  const W = 600, H = 190, pl = 6, pr = 6, pt = 18, pb = 24;
+  const vals = ys.flatMap(y => [y.rev, y.ni]).filter(v => v != null);
+  if (!vals.length) return null;
+  const mx = Math.max(0, ...vals), mn = Math.min(0, ...vals);
+  const Y = v => pt + (1 - (v - mn) / ((mx - mn) || 1)) * (H - pt - pb);
+  const gw = (W - pl - pr) / ys.length, bw = Math.min(46, gw * 0.32);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        <line x1={pl} x2={W - pr} y1={Y(0)} y2={Y(0)} stroke="var(--grid2)" />
+        {ys.map((y, i) => { const cx = pl + gw * (i + 0.5); return <g key={i}>
+          {y.rev != null && <><rect x={cx - bw - 2} y={Math.min(Y(y.rev), Y(0))} width={bw} height={Math.abs(Y(0) - Y(y.rev))} rx="3" fill="#2dd4bf" /><text x={cx - bw / 2 - 2} y={Y(Math.max(y.rev, 0)) - 4} textAnchor="middle" fontSize="10.5" fill="var(--muted)">{fmtBig(y.rev).replace(' mld', 'mld').replace(' mln', 'mln')}</text></>}
+          {y.ni != null && <><rect x={cx + 2} y={Math.min(Y(y.ni), Y(0))} width={bw} height={Math.max(1, Math.abs(Y(0) - Y(y.ni)))} rx="3" fill={y.ni >= 0 ? '#60a5fa' : '#ef4444'} />{y.rev ? <text x={cx + bw / 2 + 2} y={Y(Math.max(y.ni, 0)) - 4} textAnchor="middle" fontSize="10.5" fill="var(--muted)">{fmt(y.ni / y.rev * 100, 0)}%</text> : null}</>}
+          <text x={cx} y={H - 6} textAnchor="middle" fontSize="11.5" fill="var(--muted)">{y.end.slice(0, 4)}</text>
+        </g>; })}
+      </svg>
+      <div className="legend"><span style={{ color: '#2dd4bf' }}>Ricavi ({cur})</span><span style={{ color: '#60a5fa' }}>Utile netto (con margine %)</span></div>
+    </div>
+  );
+}
+function Fundamentals({ s, price, priceCur, onData }) {
+  const [F, setF] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    let vivo = true; setF(null); setErr(''); setBusy(true);
+    loadFundamentals(s).then(d => { if (vivo) { setF(d); onData && onData(d); } }).catch(e => vivo && setErr(e.message)).finally(() => vivo && setBusy(false));
+    return () => { vivo = false; };
+  }, [s]);
+  if (busy) return <div className="card" style={{ marginTop: 14 }}><h3>Bilancio</h3><p className="muted">Carico i bilanci…</p></div>;
+  if (err || !F) return (
+    <div className="card" style={{ marginTop: 14 }}><h3>Bilancio</h3>
+      <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>Dati di bilancio non disponibili per questo titolo.{!/^[A-Z-]+$/.test(s) ? ' Per le società non USA i bilanci arrivano da Yahoo, che richiede il Worker gratuito di Mercati (Impostazioni → Worker).' : ''}</p>
+      {err && <p className="muted" style={{ fontSize: 11 }}>Dettaglio: {err}</p>}
+    </div>);
+  const k = fundMetrics(F, price, priceCur); const L = k.L; const cur = F.cur;
+  const tile = (n, v, sub, cls) => <div className="stat"><div className="k">{n}</div><div className={'v num ' + (cls || '')}>{v}</div>{sub ? <div className="muted" style={{ fontSize: 11 }}>{sub}</div> : null}</div>;
+  const pc = v => v == null ? '—' : fmt(v * 100, 1) + '%';
+  const x = v => v == null ? '—' : fmt(v, 1) + 'x';
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>Bilancio <span className="r muted" style={{ fontSize: 11 }}>{F.src} · {cur} · esercizio al {new Date(L.end).toLocaleDateString('it-IT', { month: 'short', year: 'numeric' })}</span></h3>
+      <div className="stats" style={{ marginTop: 0 }}>
+        {tile('Ricavi', fmtBig(L.rev, cur), k.g != null ? `${fmtPct(k.g, 1)} sull'anno prima` : null, '')}
+        {tile('EBITDA', fmtBig(L.ebitda, cur), k.em != null ? 'margine ' + pc(k.em) : null)}
+        {tile('Utile netto', fmtBig(L.ni, cur), k.nm != null ? 'margine ' + pc(k.nm) : null, sgn(L.ni))}
+        {tile('Free cash flow', fmtBig(L.fcf, cur), k.fcfm != null ? pc(k.fcfm) + ' dei ricavi' : null, sgn(L.fcf))}
+        {tile(L.netDebt < 0 ? 'Cassa netta' : 'Debito netto', fmtBig(L.netDebt != null ? Math.abs(L.netDebt) : null, cur), L.netDebt < 0 ? 'più cassa che debiti' : k.lev != null ? x(k.lev) + ' EBITDA' : null, L.netDebt < 0 ? 'up' : '')}
+        {tile('ROE', pc(k.roe), 'utile / patrimonio')}
+      </div>
+      <label className="lbl">Valutazione al prezzo di oggi</label>
+      {k.sameCur ? <div className="stats" style={{ marginTop: 0 }}>
+        {tile('Capitalizzazione', fmtBig(k.mcap, cur))}
+        {tile('P/E', x(k.pe), 'prezzo / utile')}
+        {tile('EV/EBITDA', x(k.evEbitda))}
+        {tile('Prezzo/Ricavi', x(k.ps))}
+        {tile('Prezzo/Patrimonio', x(k.pb))}
+        {tile('Rend. dividendo', k.dy != null ? fmt(k.dy * 100, 2) + '%' : '—', k.fcfy != null ? 'FCF yield ' + fmt(k.fcfy * 100, 1) + '%' : null)}
+      </div> : <p className="muted" style={{ fontSize: 12 }}>Bilancio in {cur} e prezzo in {priceCur}: multipli non calcolati per evitare errori di cambio.</p>}
+      <label className="lbl">Ricavi e utile per anno</label>
+      <FundBars ys={F.years} cur={cur} />
+      <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="t fundt">
+        <thead><tr><th>Esercizio</th>{F.years.map(y => <th key={y.end}>{y.end.slice(0, 4)}</th>)}</tr></thead>
+        <tbody>
+          {[['Ricavi', y => fmtBig(y.rev)], ['Crescita', (y, i) => i && F.years[i - 1].rev ? fmtPct(y.rev / F.years[i - 1].rev - 1, 1) : '—'],
+            ['Margine lordo', y => pc(ratio(y.gp, y.rev))], ['Margine operativo', y => pc(ratio(y.op, y.rev))], ['Margine netto', y => pc(ratio(y.ni, y.rev))],
+            ['EPS diluito', y => y.eps != null ? fmt(y.eps, 2) : '—'], ['Free cash flow', y => fmtBig(y.fcf)], ['Debito netto', y => fmtBig(y.netDebt)]]
+            .map(([n, f]) => <tr key={n}><td>{n}</td>{F.years.map((y, i) => <td key={y.end}>{f(y, i)}</td>)}</tr>)}
+        </tbody>
+      </table></div>
+      <p className="muted" style={{ fontSize: 11, marginBottom: 0, lineHeight: 1.45 }}>Dati annuali dai bilanci depositati{k.cagr != null ? ` · crescita media annua dei ricavi ${fmtPct(k.cagr, 1)}` : ''}. Multipli calcolati sull'ultimo esercizio e sul prezzo attuale; debito da bilancio, indicativo.</p>
+    </div>
+  );
+}
+
+
 const RANGES = [['1G', '1d', '5m', true], ['5G', '5d', '15m', true], ['1M', '1mo', '1d'], ['6M', '6mo', '1d'], ['1A', '2y', '1d'], ['5A', '5y', '1wk'], ['Max', 'max', '1mo']];
 function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
   const it = ITEM[s] || (wl.find(x => x.s === s)) || { s, n: HOLD_NAME[s] || EXTRA_NAME[s] || s };
   /* titolo non monitorato dall'app (es. trovato con la ricerca): calcolo gli indicatori qui */
   const [own, setOwn] = useState(null);
+  const [fund, setFund] = useState(null);
   useEffect(() => { if (!M[s] || M[s].price == null) loadChart(s, '1y', '1d').then(d => setOwn(computeMetrics(s, null, d))).catch(() => {}); }, [s]);
   const m = (M[s] && M[s].price != null ? M[s] : own) || { perf: {} };
   const [mode, setModeS] = useState(LS.get('mercati_chartmode', 'line'));
@@ -1497,7 +1700,9 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
   const sig = tacticalSignal(m.price != null ? m : null);
   const meta = (data && data.meta) || {};
   const copy = () => {
-    const txt = `Analizza ${it.n} (${s}) come un analista di un grande asset manager.\nDati al ${new Date().toLocaleString('it-IT')}:\n- Prezzo: ${fmtPx(m.price, it)} (${fmtPct(m.chgPct)} oggi)\n- Performance: 1S ${fmtPct(m.perf.w)}, 1M ${fmtPct(m.perf.m)}, 3M ${fmtPct(m.perf.m3)}, 6M ${fmtPct(m.perf.m6)}, YTD ${fmtPct(m.perf.ytd)}, 1A ${fmtPct(m.perf.y)}\n- Medie: 50gg ${fmtPx(m.sma50, it)}, 200gg ${fmtPx(m.sma200, it)} → trend ${m.trend ? TREND_LABEL[m.trend] : 'n/d'}\n- RSI(14) ${fmt(m.rsi, 0)}, volatilità 20gg ${fmtPct(m.vol, 1)}, distanza dal massimo 12M ${fmtPct(m.dd, 1)}\n\nDammi: contesto e driver recenti, punti di forza/debolezza, livelli tecnici chiave, rischi e catalizzatori nei prossimi 3 mesi, e una valutazione complessiva (non consulenza personalizzata).`;
+    const fk = fund ? fundMetrics(fund, m.price, meta.currency) : null;
+    const ftxt = fk ? `\n- Bilancio ${fk.L.end.slice(0, 4)} (${fund.cur}, fonte ${fund.src}): ricavi ${fmtBig(fk.L.rev)} (${fmtPct(fk.g, 1)}), EBITDA ${fmtBig(fk.L.ebitda)}, utile netto ${fmtBig(fk.L.ni)} (margine ${fmtPct(fk.nm, 1)}), FCF ${fmtBig(fk.L.fcf)}, debito netto ${fmtBig(fk.L.netDebt)}\n- Multipli: P/E ${fk.pe ? fmt(fk.pe, 1) : 'n/d'}, EV/EBITDA ${fk.evEbitda ? fmt(fk.evEbitda, 1) : 'n/d'}, P/S ${fk.ps ? fmt(fk.ps, 1) : 'n/d'}, dividendo ${fk.dy ? fmtPct(fk.dy, 2) : 'n/d'}` : '';
+    const txt = `Analizza ${it.n} (${s}) come un analista di un grande asset manager.\nDati al ${new Date().toLocaleString('it-IT')}:\n- Prezzo: ${fmtPx(m.price, it)} (${fmtPct(m.chgPct)} oggi)\n- Performance: 1S ${fmtPct(m.perf.w)}, 1M ${fmtPct(m.perf.m)}, 3M ${fmtPct(m.perf.m3)}, 6M ${fmtPct(m.perf.m6)}, YTD ${fmtPct(m.perf.ytd)}, 1A ${fmtPct(m.perf.y)}\n- Medie: 50gg ${fmtPx(m.sma50, it)}, 200gg ${fmtPx(m.sma200, it)} → trend ${m.trend ? TREND_LABEL[m.trend] : 'n/d'}\n- RSI(14) ${fmt(m.rsi, 0)}, volatilità 20gg ${fmtPct(m.vol, 1)}, distanza dal massimo 12M ${fmtPct(m.dd, 1)}${ftxt}\n\nDammi: contesto e driver recenti, fondamentali e valutazione rispetto ai concorrenti, punti di forza/debolezza, livelli tecnici chiave, rischi e catalizzatori nei prossimi 3 mesi, e una valutazione complessiva (non consulenza personalizzata).`;
     copyText(txt).then(() => toast('Copiato: incollalo in Claude'));
   };
   return (
@@ -1538,6 +1743,7 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
           <button className="btn" onClick={copy}>Copia per Claude</button>
           <a className="btn" href={`https://finance.yahoo.com/quote/${encodeURIComponent(s)}`} target="_blank" rel="noopener noreferrer">Yahoo Finance ↗</a>
         </div>
+        {(meta.instrumentType === 'EQUITY' || (!meta.instrumentType && HOLD_NAME[s])) && <Fundamentals s={s} price={m.price} priceCur={meta.currency} onData={setFund} />}
         <Holdings s={s} onOpen={onOpen} />
         <div className="card" style={{ marginTop: 14 }}>
           <h3>Notizie</h3>
