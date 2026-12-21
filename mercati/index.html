@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.15.2">
+<meta name="app-version" content="1.16.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -162,6 +162,14 @@ table.t tr.click{cursor:pointer}
 .update-modal{text-align:center;padding:24px 18px}
 .update-modal .big{color:var(--accent)}
 .movs{display:flex;flex-direction:column}
+.dash{display:grid;grid-template-columns:minmax(0,1fr);gap:0 12px}
+@media(min-width:900px){.dash{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.dash .w-L{grid-column:1/-1}
+.dashw.editing{outline:2px dashed var(--accent);outline-offset:-2px}
+.dtools{display:flex;gap:4px}
+.dtools button{background:var(--panel2);border:1px solid var(--border);border-radius:7px;width:30px;height:28px;font-size:13px;color:var(--text);text-transform:none;letter-spacing:0}
+.dtools button:disabled{opacity:.35}
+@media(max-width:440px){nav.tabs{padding-left:0;padding-right:0}nav.tabs button{min-width:0;flex:1 1 0;padding:4px 0;font-size:9px;letter-spacing:-.2px;overflow:hidden;white-space:nowrap}nav.tabs button b{font-size:17px}}
 .fundt td,.fundt th{white-space:nowrap}
 .mov{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border)}
 .mov:last-child{border-bottom:none}
@@ -199,7 +207,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.15.2';
+const APP_VERSION = '1.16.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -296,7 +304,7 @@ const autoDec = v => { const a = Math.abs(v); return a >= 10000 ? 0 : a >= 1 ? 2
 const fmtPx = (v, item) => (v == null || !isFinite(v)) ? '—' : item && item.y ? fmt(v, 2) + '%' : fmt(v, item && item.d != null ? item.d : autoDec(v));
 const sgn = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const nameOf = s => (ITEM[s] && ITEM[s].n) || s;
+const nameOf = s => (ITEM[s] && ITEM[s].n) || (typeof HOLD_NAME !== 'undefined' && HOLD_NAME[s]) || (typeof EXTRA_NAME !== 'undefined' && EXTRA_NAME[s]) || s;
 const chunk = (a, n) => { const o = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
 const dayKey = ts => new Date(ts * 1000).toISOString().slice(0, 10);
 const avg = a => { const b = a.filter(x => x != null && isFinite(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
@@ -815,8 +823,9 @@ function Spark({ data, up, w = 70, h = 26 }) {
   return <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"><polyline points={pts} fill="none" stroke={col} strokeWidth="1.5" strokeLinejoin="round" /></svg>;
 }
 
-function LineChart({ t, c, overlays = [], intraday, height = 240, width, yFmt, baseline }) {
+function LineChart({ t, c, overlays = [], intraday, height = 240, width, yFmt, baseline, color, noLegend }) {
   const [hover, setHover] = useState(null);
+  const gid = useRef('g' + Math.random().toString(36).slice(2, 9)).current;
   const ref = useRef(null);
   const W = width || 640, H = height, pl = 4, pr = 54, pt = 10, pb = 22;
   if (!c || c.length < 2) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
@@ -826,7 +835,7 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, width, yFmt, b
   const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
   const path = arr => { let d = '', on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1) + ' '; on = true; }); return d; };
   const up = c[c.length - 1] >= (baseline != null ? baseline : c[0]);
-  const col = up ? '#22c55e' : '#ef4444';
+  const col = color || (up ? '#22c55e' : '#ef4444');
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => mn + (mx - mn) * f);
   const yf = yFmt || (v => fmt(v, autoDec(v)));
   const xl = i => { const d = new Date(t[i] * 1000); return intraday ? d.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : fmtDate(d); };
@@ -839,17 +848,17 @@ function LineChart({ t, c, overlays = [], intraday, height = 240, width, yFmt, b
   return (
     <div className="chartbox">
       <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchMove={onMove} onTouchStart={onMove} onMouseLeave={() => setHover(null)}>
-        <defs><linearGradient id="gfill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={col} stopOpacity="0.28" /><stop offset="100%" stopColor={col} stopOpacity="0" /></linearGradient></defs>
+        <defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={col} stopOpacity="0.28" /><stop offset="100%" stopColor={col} stopOpacity="0" /></linearGradient></defs>
         {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={W - pr + 6} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{yf(v)}</text></g>)}
         {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="var(--muted)" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
         {baseline != null && <line x1={pl} x2={W - pr} y1={Y(baseline)} y2={Y(baseline)} stroke="var(--muted)" strokeDasharray="3 4" />}
-        <path d={path(c) + `L${X(c.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z`} fill="url(#gfill)" />
+        <path d={path(c) + `L${X(c.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z`} fill={`url(#${gid})`} />
         <path d={path(c)} fill="none" stroke={col} strokeWidth="2" />
         {overlays.map((o, i) => <path key={i} d={path(o.c)} fill="none" stroke={o.color} strokeWidth="1.4" />)}
         {hover != null && <g><line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" /><circle cx={X(hover)} cy={Y(c[hover])} r="4" fill={col} /></g>}
       </svg>
       {hover != null && <div className="tip num">{xl(hover)} · <b>{yf(c[hover])}</b></div>}
-      {overlays.length > 0 && <div className="legend">{overlays.map((o, i) => <span key={i} style={{ color: o.color }}>{o.label}</span>)}</div>}
+      {overlays.length > 0 && !noLegend && <div className="legend">{overlays.map((o, i) => <span key={i} style={{ color: o.color }}>{o.label}</span>)}</div>}
     </div>
   );
 }
@@ -1022,7 +1031,7 @@ function Rows({ items, M, perfKey, onOpen, onRemove }) {
 }
 
 function Tile({ s, M, onOpen }) {
-  const it = ITEM[s] || { s, n: s }; const m = M[s] || {};
+  const it = ITEM[s] || { s, n: nameOf(s) }; const m = M[s] || {};
   return (
     <button className="tile" onClick={() => onOpen(s)}>
       <div className="n">{it.n}</div>
@@ -1152,13 +1161,7 @@ function Settori({ M, onOpen }) {
 }
 
 function Tassi({ M, ecb, onOpen }) {
-  const us = UNIVERSE.tassi.map(t => ({ m: t.m, v: M[t.s] && M[t.s].price }));
-  const usM = UNIVERSE.tassi.map(t => { const m = M[t.s]; return { m: t.m, v: m && m.closes && m.closes.length > 22 ? m.closes[m.closes.length - 22] : null }; });
-  const series = [{ label: 'Treasury USA', short: 'USA', twin: 'us', color: '#60a5fa', pts: us }, { label: 'USA 1 mese fa', twin: 'us', dash: true, color: '#7c93b3', pts: usM }];
-  if (ecb && ecb.curve) {
-    series.push({ label: 'Euro AAA (BCE)', short: 'Euro AAA', twin: 'eu', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
-    series.push({ label: 'Euro 1 mese fa', twin: 'eu', dash: true, color: '#7fbfb5', pts: ecb.curve.map(c => ({ m: c.m, v: c.v != null && c.chgM != null ? c.v - c.chgM / 100 : null })) });
-  }
+  const series = buildCurveSeries(M, ecb);
   const [full, setFull] = useState(false);
   const t10 = M['^TNX'], t3 = M['^IRX'];
   const irs = ecb && ecb.irs;
@@ -2643,7 +2646,250 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
   );
 }
 
-const TABS = [['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['news', '☰', 'Notizie']];
+/* =========================================================
+   DASHBOARD PERSONALIZZABILE
+   ========================================================= */
+const WIDGETS = {
+  tiles: { n: 'Riquadri titoli', d: 'Prezzo, variazione e mini grafico dei titoli che scegli', ic: '▣', syms: true, def: { syms: ['^GSPC', 'FTSEMIB.MI', 'EURUSD=X', 'GC=F'] } },
+  list: { n: 'Lista titoli', d: 'Elenco con prezzo, oggi e performance a scelta', ic: '☰', syms: true, def: { syms: ['ENI.MI', 'ISP.MI', 'RACE.MI'], pk: 'm' } },
+  chart: { n: 'Grafico di un titolo', d: 'Linea o candele, periodo a scelta, schermo intero', ic: '📈', sym: true, def: { sym: 'FTSEMIB.MI', range: '6mo', mode: 'line' } },
+  compare: { n: 'Confronto rendimenti', d: 'Più titoli sullo stesso grafico, partendo da 0%', ic: '⇄', syms: true, max: 5, def: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI'], range: '1y' } },
+  fund: { n: 'Bilancio in breve', d: 'Ricavi, margini, debito e P/E di un\'azienda', ic: '🏛', sym: true, def: { sym: 'RACE.MI' } },
+  regime: { n: 'Regime di rischio', d: 'Il termometro risk-on / risk-off', ic: '◐', def: {} },
+  brief: { n: 'Nota di mercato', d: 'La sintesi automatica da analista', ic: '✎', def: {} },
+  flags: { n: 'Da monitorare', d: 'I segnali di rischio rilevati', ic: '⚠', def: {} },
+  heat: { n: 'Heatmap settori', d: 'Settori USA o Europa colorati per performance', ic: '▦', def: { area: 'US', hk: 'd' } },
+  curve: { n: 'Curve dei rendimenti', d: 'Treasury USA ed Euro AAA', ic: '％', def: {} },
+  news: { n: 'Notizie', d: 'Un feed di notizie a scelta', ic: '📰', def: { feed: 'it' } },
+};
+const DASH_DEFAULT = [
+  { type: 'tiles', size: 'L', cfg: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI', 'EURUSD=X', 'GC=F', 'BTC-USD'] } },
+  { type: 'regime', size: 'S', cfg: {} },
+  { type: 'chart', size: 'S', cfg: { sym: 'FTSEMIB.MI', range: '6mo', mode: 'line' } },
+  { type: 'compare', size: 'L', cfg: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI'], range: '1y' } },
+  { type: 'news', size: 'L', cfg: { feed: 'it' } },
+].map((w, i) => ({ id: 'd' + i, ...w }));
+const DASH_RANGES = [['1mo', '1M'], ['3mo', '3M'], ['6mo', '6M'], ['1y', '1A'], ['2y', '2A'], ['5y', '5A']];
+const CMP_COLORS = ['#2dd4bf', '#60a5fa', '#f59e0b', '#f472b6', '#a78bfa'];
+const dashSymbols = ws => Array.from(new Set(ws.flatMap(w => (w.cfg.syms || []).concat(w.cfg.sym ? [w.cfg.sym] : [])))).filter(s => s && s !== '^MOVE');
+function buildCurveSeries(M, ecb) {
+  const us = UNIVERSE.tassi.map(t => ({ m: t.m, v: M[t.s] && M[t.s].price }));
+  const usM = UNIVERSE.tassi.map(t => { const m = M[t.s]; return { m: t.m, v: m && m.closes && m.closes.length > 22 ? m.closes[m.closes.length - 22] : null }; });
+  const series = [{ label: 'Treasury USA', short: 'USA', twin: 'us', color: '#60a5fa', pts: us }, { label: 'USA 1 mese fa', twin: 'us', dash: true, color: '#7c93b3', pts: usM }];
+  if (ecb && ecb.curve) {
+    series.push({ label: 'Euro AAA (BCE)', short: 'Euro AAA', twin: 'eu', color: '#2dd4bf', pts: ecb.curve.map(c => ({ m: c.m, v: c.v })) });
+    series.push({ label: 'Euro 1 mese fa', twin: 'eu', dash: true, color: '#7fbfb5', pts: ecb.curve.map(c => ({ m: c.m, v: c.v != null && c.chgM != null ? c.v - c.chgM / 100 : null })) });
+  }
+  return series;
+}
+/* scelta di un titolo: prima quelli dell'app, poi tutta Yahoo */
+function SymbolPicker({ onPick, placeholder }) {
+  const [q, setQ] = useState(''); const [res, setRes] = useState([]); const [busy, setBusy] = useState(false);
+  const local = useMemo(() => {
+    const t = norm(q.trim()); if (!t) return [];
+    const pool = ALL_ITEMS.map(i => ({ s: i.s, n: i.n })).concat(Object.entries(HOLD_NAME).map(([s, n]) => ({ s, n })), Object.entries(EXTRA_NAME).map(([s, n]) => ({ s, n })));
+    const seen = new Set(); return pool.filter(x => { if (seen.has(x.s)) return false; seen.add(x.s); return norm(x.n).includes(t) || norm(x.s).startsWith(t); }).slice(0, 5);
+  }, [q]);
+  useEffect(() => {
+    if (q.trim().length < 2) { setRes([]); return; }
+    const h = setTimeout(async () => { setBusy(true); try { setRes(await searchYahoo(q.trim())); } catch (e) { setRes([]); } setBusy(false); }, 350);
+    return () => clearTimeout(h);
+  }, [q]);
+  const all = local.concat(res.filter(r => !local.some(l => l.s === r.s))).slice(0, 10);
+  return (
+    <div className="srch">
+      <input placeholder={placeholder || 'Cerca un titolo da aggiungere…'} value={q} onChange={e => setQ(e.target.value)} />
+      {(all.length > 0 || busy) && <div className="res">{busy && !all.length && <div className="muted" style={{ padding: 10 }}>Ricerca…</div>}
+        {all.map(r => <button key={r.s} onClick={() => { rememberName(r.s, r.n); onPick(r.s, r.n); setQ(''); setRes([]); }}><b>{r.s}</b><span style={{ flex: 1 }}>{r.n}</span><span className="muted">{r.ex || ''}</span></button>)}</div>}
+    </div>
+  );
+}
+function WidgetConfig({ w, onSave, onClose }) {
+  const W = WIDGETS[w.type]; const [cfg, setCfg] = useState({ ...w.cfg }); const [title, setTitle] = useState(w.title || '');
+  const set = p => setCfg(c => ({ ...c, ...p }));
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()} style={{ minHeight: '55vh' }}>
+        <div className="sh"><h2>{W.ic} {W.n}</h2><button className="iconbtn close" onClick={onClose} aria-label="Chiudi">✕</button></div>
+        <label className="lbl" style={{ marginTop: 0 }}>Titolo del blocco (facoltativo)</label>
+        <input value={title} placeholder={W.n} onChange={e => setTitle(e.target.value)} />
+        {W.syms && <>
+          <label className="lbl">Titoli {W.max ? `(massimo ${W.max})` : ''}</label>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {(cfg.syms || []).map(s => <span key={s} className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text)' }}>{nameOf(s)} <button style={{ background: 'none', border: 'none', color: 'var(--muted)', padding: 0 }} onClick={() => set({ syms: cfg.syms.filter(x => x !== s) })} aria-label={'Togli ' + nameOf(s)}>✕</button></span>)}
+            {!(cfg.syms || []).length && <span className="muted" style={{ fontSize: 12.5 }}>Nessun titolo: aggiungine uno qui sotto.</span>}
+          </div>
+          {(!W.max || (cfg.syms || []).length < W.max) && <SymbolPicker onPick={s => set({ syms: Array.from(new Set((cfg.syms || []).concat(s))) })} />}
+        </>}
+        {W.sym && <>
+          <label className="lbl">Titolo: <b style={{ color: 'var(--text)' }}>{cfg.sym ? nameOf(cfg.sym) + ' (' + cfg.sym + ')' : '—'}</b></label>
+          <SymbolPicker onPick={s => set({ sym: s })} placeholder="Cambia titolo…" />
+        </>}
+        {(w.type === 'chart' || w.type === 'compare') && <><label className="lbl">Periodo</label><Seg opts={DASH_RANGES} val={cfg.range} set={v => set({ range: v })} /></>}
+        {w.type === 'chart' && <><label className="lbl">Tipo di grafico</label><Seg opts={[['line', '〰 Linea'], ['candle', '🕯 Candele']]} val={cfg.mode || 'line'} set={v => set({ mode: v })} /></>}
+        {w.type === 'list' && <><label className="lbl">Colonna performance</label><Seg opts={PERF_OPTS} val={cfg.pk || 'm'} set={v => set({ pk: v })} /></>}
+        {w.type === 'heat' && <><label className="lbl">Area</label><Seg opts={[['US', 'USA'], ['EU', 'Europa']]} val={cfg.area} set={v => set({ area: v })} />
+          <label className="lbl">Periodo</label><Seg opts={[['d', 'Oggi'], ['w', '1S'], ['m', '1M'], ['m3', '3M'], ['ytd', 'YTD']]} val={cfg.hk} set={v => set({ hk: v })} /></>}
+        {w.type === 'news' && <><label className="lbl">Feed</label><Seg opts={NEWS_FEEDS.map(f => [f.k, f.n])} val={cfg.feed} set={v => set({ feed: v })} /></>}
+        <div className="btns" style={{ marginTop: 16 }}><button className="btn pri" onClick={() => onSave({ ...w, cfg, title: title.trim() })}>Salva</button><button className="btn" onClick={onClose}>Annulla</button></div>
+      </div>
+    </div>
+  );
+}
+function WidgetPicker({ onAdd, onClose }) {
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="sh"><h2>Aggiungi un blocco</h2><button className="iconbtn close" onClick={onClose} aria-label="Chiudi">✕</button></div>
+        <div className="rows">{Object.entries(WIDGETS).map(([k, W]) => (
+          <button key={k} className="row" style={{ gridTemplateColumns: '34px 1fr' }} onClick={() => onAdd(k)}>
+            <div style={{ fontSize: 20, textAlign: 'center' }}>{W.ic}</div>
+            <div style={{ minWidth: 0 }}><div className="nm">{W.n}</div><div className="sy">{W.d}</div></div>
+          </button>))}</div>
+      </div>
+    </div>
+  );
+}
+/* grafico di un titolo nella dashboard */
+function DashChart({ cfg }) {
+  const [d, setD] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => {
+    let vivo = true; setD(null); setErr('');
+    const interval = ['1mo', '3mo', '6mo', '1y', '2y'].includes(cfg.range) ? '1d' : '1wk';
+    loadChart(cfg.sym, cfg.range || '6mo', interval).then(r => vivo && setD({ ...cleanOHLC(r), prev: null })).catch(e => vivo && setErr(e.message));
+    return () => { vivo = false; };
+  }, [cfg.sym, cfg.range]);
+  if (err) return <p className="muted">Grafico non disponibile: {err}</p>;
+  if (!d) return <p className="muted">Caricamento…</p>;
+  const it = ITEM[cfg.sym] || {}; const yf = it.y ? (v => fmt(v, 2) + '%') : undefined;
+  const ch = d.c.length ? d.c[d.c.length - 1] / d.c[0] - 1 : null;
+  return (
+    <ChartFS title={nameOf(cfg.sym)} render={(w, h) => <div>
+      {!w && <div className="muted" style={{ fontSize: 12, marginBottom: 2 }}>{(DASH_RANGES.find(r => r[0] === cfg.range) || [])[1]} · <b className={sgn(ch)}>{fmtPct(ch, 1)}</b></div>}
+      {cfg.mode === 'candle' ? <CandleChart d={d} overlays={[]} yFmt={yf} width={w} height={h || 230} /> : <LineChart t={d.t} c={d.c} yFmt={yf} width={w} height={h || 200} />}
+    </div>} />
+  );
+}
+/* confronto: tutti i titoli rimessi a base 0% all'inizio del periodo */
+function DashCompare({ cfg }) {
+  const syms = (cfg.syms || []).slice(0, 5);
+  const [series, setSeries] = useState(null);
+  useEffect(() => {
+    let vivo = true; setSeries(null);
+    Promise.all(syms.map(s => loadChart(s, cfg.range || '1y', ['5y'].includes(cfg.range) ? '1wk' : '1d').then(r => ({ s, ...clean(r.t, r.c) })).catch(() => null)))
+      .then(arr => { if (vivo) setSeries(arr.filter(Boolean)); });
+    return () => { vivo = false; };
+  }, [syms.join(','), cfg.range]);
+  if (!syms.length) return <p className="muted">Aggiungi i titoli da confrontare con ✎ Modifica → ⚙.</p>;
+  if (!series) return <p className="muted">Caricamento…</p>;
+  if (!series.length) return <p className="muted">Dati non disponibili.</p>;
+  /* allineo per giorno sulla base del primo titolo */
+  const base = series[0]; const day = ts => dayKey(ts);
+  const maps = series.map(sr => { const m = new Map(); sr.t.forEach((t, i) => m.set(day(t), sr.c[i])); return m; });
+  const firsts = series.map(sr => sr.c[0]);
+  const rel = (k, d) => { const v = maps[k].get(d); return v != null && firsts[k] ? v / firsts[k] - 1 : null; };
+  let lastVals = series.map(() => null);
+  const cols = series.map((sr, k) => base.t.map(t => { const v = rel(k, day(t)); if (v != null) lastVals[k] = v; return v != null ? v : lastVals[k]; }));
+  const finals = series.map((sr, k) => sr.c[sr.c.length - 1] / firsts[k] - 1);
+  return (
+    <div>
+      <ChartFS title="Confronto rendimenti" render={(w, h) => <LineChart t={base.t} c={cols[0].map(v => v == null ? 0 : v)} baseline={0}
+        overlays={cols.slice(1).map((c, i) => ({ c, color: CMP_COLORS[(i + 1) % CMP_COLORS.length], label: nameOf(series[i + 1].s) }))} color={CMP_COLORS[0]} noLegend yFmt={v => fmtPct(v, 0)} width={w} height={h || 220} />} />
+      <div className="legend" style={{ flexWrap: 'wrap', rowGap: 4, marginTop: 6 }}>{series.map((sr, k) => <span key={sr.s} style={{ color: CMP_COLORS[k % CMP_COLORS.length] }}>{nameOf(sr.s)} <b className={sgn(finals[k])}>{fmtPct(finals[k], 1)}</b></span>)}</div>
+    </div>
+  );
+}
+function DashFund({ cfg, M }) {
+  const [F, setF] = useState(null); const [err, setErr] = useState('');
+  useEffect(() => { let vivo = true; setF(null); setErr(''); loadFundamentals(cfg.sym).then(d => vivo && setF(d)).catch(e => vivo && setErr(e.message)); return () => { vivo = false; }; }, [cfg.sym]);
+  if (err) return <p className="muted">Bilancio non disponibile per {nameOf(cfg.sym)}.</p>;
+  if (!F) return <p className="muted">Carico il bilancio…</p>;
+  const m = M[cfg.sym] || {}; const k = fundMetrics(F, m.price, null); const L = k.L; const cur = F.cur;
+  const st = (n, v, sub, cls) => <div className="stat"><div className="k">{n}</div><div className={'v num ' + (cls || '')}>{v}</div>{sub ? <div className="muted" style={{ fontSize: 11 }}>{sub}</div> : null}</div>;
+  return (
+    <div>
+      <div className="muted" style={{ fontSize: 12 }}>{nameOf(cfg.sym)} · esercizio {L.end.slice(0, 4)} · {cur}</div>
+      <div className="stats" style={{ marginTop: 6 }}>
+        {st('Ricavi', fmtBig(L.rev, cur), k.g != null ? fmtPct(k.g, 1) + ' sull\'anno prima' : null)}
+        {st('Margine netto', k.nm != null ? fmt(k.nm * 100, 1) + '%' : '—')}
+        {st(L.netDebt < 0 ? 'Cassa netta' : 'Debito netto', fmtBig(L.netDebt != null ? Math.abs(L.netDebt) : null, cur), L.netDebt >= 0 && k.lev != null ? fmt(k.lev, 1) + 'x EBITDA' : null, L.netDebt < 0 ? 'up' : '')}
+        {st('P/E', k.pe ? fmt(k.pe, 1) + 'x' : '—', m.price ? 'al prezzo di oggi' : null)}
+      </div>
+    </div>
+  );
+}
+function DashNews({ cfg }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => { let vivo = true; setItems(null); const f = NEWS_FEEDS.find(x => x.k === cfg.feed) || NEWS_FEEDS[0];
+    loadNews(f.src).then(n => { n.sort((a, b) => (b.date || 0) - (a.date || 0)); vivo && setItems(n.slice(0, 6)); }).catch(() => vivo && setItems([])); return () => { vivo = false; }; }, [cfg.feed]);
+  if (!items) return <p className="muted">Caricamento…</p>;
+  if (!items.length) return <p className="muted">Notizie non disponibili.</p>;
+  return <div className="news">{items.map((n, i) => <a key={i} href={n.link} target="_blank" rel="noopener noreferrer"><div>{n.title}</div><div className="meta">{n.source}{n.date && !isNaN(n.date) ? ' · ' + n.date.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div></a>)}</div>;
+}
+function DashHeat({ cfg, M, onOpen }) {
+  const items = cfg.area === 'EU' ? UNIVERSE.settoriEU : UNIVERSE.settoriUS; const hk = cfg.hk || 'd';
+  const val = m => !m ? null : hk === 'd' ? m.chgPct : m.perf && m.perf[hk];
+  return <div className="heat">{items.map(i => ({ i, v: val(M[i.s]) })).sort((a, b) => (b.v ?? -9) - (a.v ?? -9)).map(({ i, v }) => (
+    <button key={i.s} style={{ background: heatColor(v != null ? v / (hk === 'd' ? 1 : hk === 'w' ? 2 : hk === 'm' ? 3 : 5) : null) }} onClick={() => onOpen(i.s)}><div className="hn">{i.n}</div><div className="hv num">{fmtPct(v, 1)}</div></button>))}</div>;
+}
+function Widget({ w, M, regime, analysis, ecb, onOpen }) {
+  const c = w.cfg || {};
+  switch (w.type) {
+    case 'tiles': return (c.syms || []).length ? <div className="tiles">{c.syms.map(s => <Tile key={s} s={s} M={M} onOpen={onOpen} />)}</div> : <p className="muted">Nessun titolo: aggiungili con ✎ Modifica → ⚙.</p>;
+    case 'list': return (c.syms || []).length ? <Rows items={c.syms.map(s => ({ ...(ITEM[s] || {}), s, n: nameOf(s) }))} M={M} perfKey={c.pk || 'm'} onOpen={onOpen} /> : <p className="muted">Nessun titolo: aggiungili con ✎ Modifica → ⚙.</p>;
+    case 'chart': return c.sym ? <DashChart cfg={c} /> : <p className="muted">Scegli il titolo con ✎ Modifica → ⚙.</p>;
+    case 'compare': return <DashCompare cfg={c} />;
+    case 'fund': return c.sym ? <DashFund cfg={c} M={M} /> : <p className="muted">Scegli l'azienda con ✎ Modifica → ⚙.</p>;
+    case 'regime': return regime ? <Gauge score={regime.score} label={regime.label} /> : <p className="muted">In attesa dei dati storici…</p>;
+    case 'brief': return <div className="brief">{analysis.sections.slice(0, 3).map((s, i) => <div key={i}><h4>{s.t}</h4>{s.p.map((p, j) => <p key={j}>{p}</p>)}</div>)}</div>;
+    case 'flags': return <div>{analysis.flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}</div>;
+    case 'heat': return <DashHeat cfg={c} M={M} onOpen={onOpen} />;
+    case 'curve': return <YieldCurve series={buildCurveSeries(M, ecb)} />;
+    case 'news': return <DashNews cfg={c} />;
+    default: return null;
+  }
+}
+function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen }) {
+  const [edit, setEdit] = useState(false); const [adding, setAdding] = useState(false); const [conf, setConf] = useState(null);
+  const upd = (id, f) => setDash(dash.map(w => w.id === id ? f(w) : w));
+  const move = (i, d) => { const a = dash.slice(); const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; setDash(a); };
+  const add = type => {
+    const W = WIDGETS[type]; const w = { id: 'w' + Date.now().toString(36), type, size: ['tiles', 'compare', 'news', 'list', 'brief', 'heat'].includes(type) ? 'L' : 'S', cfg: JSON.parse(JSON.stringify(W.def)) };
+    setDash(dash.concat(w)); setAdding(false); setEdit(true); if (W.syms || W.sym) setConf(w);
+  };
+  return (
+    <div>
+      <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px' }}>
+        <div style={{ fontWeight: 800, fontSize: 15, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>La mia dashboard</div>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <button className="btn" style={{ padding: '6px 11px' }} onClick={() => setAdding(true)}>＋ Aggiungi</button>
+          <button className={'btn' + (edit ? ' pri' : '')} style={{ padding: '6px 11px' }} onClick={() => setEdit(!edit)}>{edit ? 'Fine' : '✎ Modifica'}</button>
+        </div>
+      </div>
+      {!dash.length && <div className="card"><p className="muted" style={{ margin: 0 }}>La dashboard è vuota: tocca "＋ Aggiungi" per scegliere i blocchi (titoli, grafici, confronti, bilanci, notizie…).</p></div>}
+      <div className="dash">
+        {dash.map((w, i) => { const W = WIDGETS[w.type]; if (!W) return null; return (
+          <div key={w.id} className={'card dashw' + (w.size === 'L' ? ' w-L' : '') + (edit ? ' editing' : '')}>
+            <h3>{W.ic} {w.title || (W.sym && w.cfg.sym ? W.n.replace('di un titolo', '') .replace('in breve', '') .trim() + ' · ' + nameOf(w.cfg.sym) : W.n)}
+              {edit && <span className="r dtools">
+                <button onClick={() => move(i, -1)} disabled={i === 0} aria-label="Sposta su">↑</button>
+                <button onClick={() => move(i, 1)} disabled={i === dash.length - 1} aria-label="Sposta giù">↓</button>
+                <button onClick={() => upd(w.id, x => ({ ...x, size: x.size === 'L' ? 'S' : 'L' }))} aria-label="Cambia larghezza">{w.size === 'L' ? '⇥' : '⇔'}</button>
+                <button onClick={() => setConf(w)} aria-label="Configura">⚙</button>
+                <button onClick={() => setDash(dash.filter(x => x.id !== w.id))} aria-label="Elimina blocco" style={{ color: 'var(--down)' }}>✕</button>
+              </span>}
+            </h3>
+            <Widget w={w} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={onOpen} />
+          </div>); })}
+      </div>
+      {edit && dash.length > 0 && <div className="btns" style={{ marginTop: 12, justifyContent: 'center' }}><button className="btn" onClick={() => { if (confirm('Ripristinare la dashboard iniziale? I blocchi attuali verranno sostituiti.')) setDash(DASH_DEFAULT); }}>Ripristina dashboard iniziale</button></div>}
+      {adding && <WidgetPicker onAdd={add} onClose={() => setAdding(false)} />}
+      {conf && <WidgetConfig w={conf} onClose={() => setConf(null)} onSave={nw => { upd(nw.id, () => nw); setConf(null); }} />}
+    </div>
+  );
+}
+
+const TABS = [['dash', '⊞', 'Dashboard'], ['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['news', '☰', 'Notizie']];
 const DAILY_EVERY = 15 * 60 * 1000, ECB_EVERY = 60 * 60 * 1000;
 
 function App() {
@@ -2675,6 +2921,7 @@ function App() {
   const setPfSyms = l => { if (l.join() === pfRef.current.join()) return; setPfSymsState(l); LS.set('mercati_pf_syms', l); };
   const toast = m => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2200); };
   useEffect(() => LS.set('mercati_tab', tab), [tab]);
+  const tabRef = useRef(tab); tabRef.current = tab;
   useEffect(() => {
     applyLook(settings);
     if (settings.theme !== 'auto') return;
@@ -2690,7 +2937,11 @@ function App() {
     document.head.appendChild(l);
   }, [showSet]);
 
-  const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s), pfSyms))), [wl, pfSyms]);
+  const [dash, setDashState] = useState(() => LS.get('mercati_dash', DASH_DEFAULT));
+  const setDash = v => { setDashState(v); LS.set('mercati_dash', v); };
+  const dashSyms = useMemo(() => dashSymbols(dash), [dash]);
+  const dashRef = useRef(dashSyms); dashRef.current = dashSyms;
+  const symbols = useMemo(() => Array.from(new Set(ALL_ITEMS.map(i => i.s).concat(wl.map(w => w.s), pfSyms, dashSyms))), [wl, pfSyms, dashSyms]);
   const symRef = useRef(symbols); symRef.current = symbols;
 
   const refresh = useCallback(async (force = false) => {
@@ -2698,7 +2949,7 @@ function App() {
     lastTry.current = Date.now();
     NET.consecFail = 0;
     const now = Date.now(); const T0 = { ...tsRef.current };
-    const wls = wlRef.current.map(w => w.s).concat(pfRef.current);
+    const wls = wlRef.current.map(w => w.s).concat(pfRef.current, tabRef.current === 'dash' ? dashRef.current : []);
     const syms = Array.from(new Set([...PRIORITY, ...wls, ...symRef.current]));
     const prioSet = new Set([...PRIORITY, ...wls]);
     const stamp = (k) => { const v = Date.now(); tsRef.current = { ...tsRef.current, [k]: v }; setTs(x => ({ ...x, [k]: v })); };
@@ -2763,6 +3014,8 @@ function App() {
   const prevWl = useRef(wl.length);
   useEffect(() => { if (wl.length > prevWl.current) refreshRef.current(); prevWl.current = wl.length; }, [wl]);
   useEffect(() => { if (pfSyms.some(s => !daily[s])) refreshRef.current(); }, [pfSyms]);
+  /* titoli nuovi in dashboard → caricali subito */
+  useEffect(() => { if (dashSyms.some(s => !daily[s] && !intra[s])) setTimeout(() => refreshRef.current(), 300); }, [dashSyms.join(',')]);
 
   // controllo nuova versione
   useEffect(() => {
@@ -2808,6 +3061,7 @@ function App() {
       {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
       {!err && noData && busy && <div className="banner">Primo caricamento in corso{progress ? ` (${Math.min(progress.n, progress.tot)}/${progress.tot})` : ''}: i riquadri si riempiono man mano che arrivano i dati.{!workerBase() && ' Con i proxy pubblici può volerci qualche minuto: con il Worker (anche quello di Listino) è molto più veloce.'}</div>}
 
+      {tab === 'dash' && <Dashboard dash={dash} setDash={setDash} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={setDetail} />}
       {tab === 'home' && <Panoramica M={M} regime={regime} analysis={analysis} onOpen={setDetail} copyForClaude={copyForClaude} />}
       {tab === 'mkt' && <Mercati M={M} onOpen={setDetail} />}
       {tab === 'sect' && <Settori M={M} onOpen={setDetail} />}
