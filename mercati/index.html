@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.17.5">
+<meta name="app-version" content="1.17.6">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -169,6 +169,7 @@ table.t tr.click{cursor:pointer}
 .dtools{display:flex;gap:4px}
 .dtools button{background:var(--panel2);border:1px solid var(--border);border-radius:7px;width:30px;height:28px;font-size:13px;color:var(--text);text-transform:none;letter-spacing:0}
 .dtools button:disabled{opacity:.35}
+.tipb{font-size:12px;line-height:1.45;padding:6px 2px 0;min-height:24px}
 .simrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border)}
 .simf{display:flex;align-items:center;gap:4px;flex-shrink:0}.simf input{width:68px;padding:7px 8px;text-align:right}
 @media(max-width:440px){nav.tabs{padding-left:0;padding-right:0}nav.tabs button{min-width:0;flex:1 1 0;padding:4px 0;font-size:9px;letter-spacing:-.2px;overflow:hidden;white-space:nowrap}nav.tabs button b{font-size:17px}}
@@ -181,7 +182,7 @@ table.t tr.click{cursor:pointer}
 .pdf-root{position:absolute;left:0;top:0;width:794px;padding:20px 17px;z-index:1;pointer-events:none}
 .pdfmode{--bg:#ffffff;--panel:#ffffff;--panel2:#f3f6f9;--border:#e3e8ef;--text:#0f172a;--muted:#5b6b7f;--accent:#0d9488;--onaccent:#fff;--up:#15803d;--down:#dc2626;--warn:#b45309;--blue:#2563eb;--grid:#e8edf3;--grid2:#cbd5e1;--tip:#fff;--shadow:none;background:#fff;color:var(--text);font-size:13px}
 .pdfmode .card{box-shadow:none;margin-top:10px}
-.pdfmode .seg,.pdfmode .btn,.pdfmode .iconbtn,.pdfmode .tip{display:none!important}
+.pdfmode .seg,.pdfmode .btn,.pdfmode .iconbtn,.pdfmode .tip,.pdfmode .tipb{display:none!important}
 .pdfmode .tbl-wrap{overflow:visible}
 .pdfmode .pft th,.pdfmode .pft td{display:table-cell!important}
 .pdfmode .grid{grid-template-columns:1.2fr 1fr!important}
@@ -209,7 +210,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.17.5';
+const APP_VERSION = '1.17.6';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -2689,7 +2690,7 @@ function FanChart({ t, line, bands, lines = [], marks = [], ends = [], height = 
         {hover != null && <line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" />}
         {hover != null && tipParts(hover).map((p, k) => <circle key={'h' + k} cx={X(hover)} cy={Y(p[1])} r="3" fill="var(--muted)" />)}
       </svg>
-      {hover != null && <div className="tip num">{xl(hover)}{tipParts(hover).map((p, k) => <span key={k}> · {p[0]} <b>{p.length === 3 ? tf(p[1]) + ' – ' + tf(p[2]) : tf(p[1])}</b></span>)}</div>}
+      <div className="tipb num">{hover != null ? <>{xl(hover)}{tipParts(hover).map((p, k) => <span key={k}> · {p[0]} <b>{p.length === 3 ? tf(p[1]) + ' – ' + tf(p[2]) : tf(p[1])}</b></span>)}</> : <span className="muted">Passa o tocca il grafico per leggere i valori a ogni data.</span>}</div>
       {legend && <div className="legend">
         {line && <span style={{ color: 'var(--text)' }}>Storico</span>}
         {bands && <span style={{ color: AC }}>Centrale · fascia 50% e 80%</span>}
@@ -2902,25 +2903,28 @@ function simMC(C, R, months, v0, pac, o) {
 /* istogramma dei risultati finali: quanti futuri simulati finiscono in ogni fascia di valore */
 function DistChart({ vals, inv, med, fv, height = 190 }) {
   const [boxRef, bw] = useBoxWidth(); const [hv, setHv] = useState(null);
-  const W = bw || 640, H = height, pl = 4, pr = 4, pt = 20, pb = 24; const N = vals.length;
+  const W = bw || 640, H = height + 14, pl = 4, pr = 4, pt = 36, pb = 24; const N = vals.length;
   const lo = vals[Math.floor(N * 0.01)], hi = vals[Math.floor(N * 0.99)];
   if (!(hi > lo)) return <div ref={boxRef} className="muted">Risultato senza incertezza: {fv(med)}</div>;
   const nb = W < 520 ? 18 : 30; const step = (hi - lo) / nb; const cnt = Array(nb).fill(0);
   vals.forEach(v => { if (v < lo || v > hi) return; cnt[clamp(Math.floor((v - lo) / step), 0, nb - 1)]++; });
   const mx = Math.max(...cnt); const bwid = (W - pl - pr) / nb; const X = v => pl + (v - lo) / (hi - lo) * (W - pl - pr);
   const yb = c => pt + (1 - c / mx) * (H - pt - pb);
-  const vline = (v, col, lab, anchor) => v >= lo && v <= hi ? <g><line x1={X(v)} x2={X(v)} y1={pt - 4} y2={H - pb} stroke={col} strokeWidth="1.6" strokeDasharray="4 3" /><text x={X(v) + (anchor === 'end' ? -4 : 4)} y={pt - 8} fontSize="11" fontWeight="700" fill={col} textAnchor={anchor || 'start'}>{lab}</text></g> : null;
+  /* se le due linee sono vicine, la seconda etichetta va sulla riga sopra */
+  const near = Math.abs(X(inv) - X(med)) < 110;
+  const vline = (v, col, lab, row) => { if (!(v >= lo && v <= hi)) return null; const x = X(v); const right = x > W - 120; const yT = row ? pt - 22 : pt - 8;
+    return <g><line x1={x} x2={x} y1={yT + 3} y2={H - pb} stroke={col} strokeWidth="1.6" strokeDasharray="4 3" /><text x={x + (right ? -4 : 4)} y={yT} fontSize="11.5" fontWeight="700" fill={col} textAnchor={right ? 'end' : 'start'} stroke="var(--panel)" strokeWidth="3" paintOrder="stroke">{lab}</text></g>; };
   const onMove = e => { const r = e.currentTarget.getBoundingClientRect(); const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W; setHv(clamp(Math.floor((cx - pl) / bwid), 0, nb - 1)); };
   return (
     <div className="chartbox" ref={boxRef}>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchStart={onMove} onTouchMove={onMove} onMouseLeave={() => setHv(null)}>
         <line x1={pl} x2={W - pr} y1={H - pb} y2={H - pb} stroke="var(--grid)" />
         {cnt.map((c, i) => { const mid = lo + (i + 0.5) * step; return <rect key={i} x={pl + i * bwid + 1} y={yb(c)} width={Math.max(1, bwid - 2)} height={H - pb - yb(c)} rx="2" fill={mid < inv ? 'var(--down)' : 'var(--up)'} opacity={hv === i ? 0.95 : 0.55} />; })}
-        {vline(inv, 'var(--muted)', 'Versato', med < inv ? 'start' : 'end')}
-        {vline(med, 'var(--accent)', 'Centrale', med < inv ? 'end' : 'start')}
+        {vline(inv, 'var(--muted)', 'Versato ' + fv(inv), 0)}
+        {vline(med, 'var(--accent)', 'Centrale ' + fv(med), near ? 1 : 0)}
         {[lo, (lo + hi) / 2, hi].map((v, k) => <text key={k} x={X(v)} y={H - 7} fontSize="10.5" fill="var(--muted)" textAnchor={k === 0 ? 'start' : k === 2 ? 'end' : 'middle'}>{fv(v)}</text>)}
       </svg>
-      {hv != null && <div className="tip num">da {fv(lo + hv * step)} a {fv(lo + (hv + 1) * step)} · <b>{fmt(cnt[hv] / N * 100, 1)}% dei casi</b></div>}
+      <div className="tipb num">{hv != null ? <>da {fv(lo + hv * step)} a {fv(lo + (hv + 1) * step)} · <b>{fmt(cnt[hv] / N * 100, 1)}% dei casi</b></> : <span className="muted">Passa o tocca le barre per vedere quanti futuri finiscono in ogni fascia.</span>}</div>
     </div>
   );
 }
