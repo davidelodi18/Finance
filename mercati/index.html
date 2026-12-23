@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.17.4">
+<meta name="app-version" content="1.17.5">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -209,7 +209,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.17.4';
+const APP_VERSION = '1.17.5';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -3080,7 +3080,10 @@ function Simulatore() {
             const V = sim.nets; const N = V.length; const qv = pc => V[Math.min(N - 1, Math.floor(pc * (N - 1)))];
             const pAt = x => V.filter(v => v >= x).length / N;
             const lv = [[0.05, '5 su 100 finiscono sotto'], [0.1, '1 su 10 sotto'], [0.25, '1 su 4 sotto'], [0.5, 'metà sotto, metà sopra'], [0.75, '1 su 4 sopra'], [0.9, '1 su 10 sopra'], [0.95, '5 su 100 sopra']];
-            const goals = [1, 1.25, 1.5, 2, 3, 4, 5].map(f => sim.inv * f).filter((x, i) => i === 0 || (pAt(x) > 0.01 && pAt(x) < 0.995));
+            const pBelow = x => V.filter(v => v < x).length / N;
+            const losses = [0.5, 0.25, 0.1].filter(f => f !== 0.5 || pBelow(sim.inv * (1 - f)) >= 0.005).map(f => ({ f, x: sim.inv * (1 - f), p: pBelow(sim.inv * (1 - f)) }));
+            const gains = [1.25, 1.5, 2, 3, 4, 5].map(f => ({ f, x: sim.inv * f, p: pAt(sim.inv * f) })).filter(g => g.p > 0.01 && g.p < 0.995);
+            const pc = p => p > 0 && p < 0.005 ? '<1%' : fmt(p * 100, 0) + '%';
             return <div className="card">
               <h3>Tutti i possibili arrivi <span className="r muted" style={{ fontSize: 11 }}>{fmt(N, 0)} futuri simulati · netto tasse</span></h3>
               <DistChart vals={V} inv={sim.inv} med={qv(0.5)} fv={kEur} />
@@ -3091,8 +3094,13 @@ function Simulatore() {
                   <tbody>{lv.map(([pc, l]) => <tr key={pc}><td>{l}</td><td className={'num ' + sgn(qv(pc) - sim.inv)}>{pc === 0.5 ? <b>{eur(qv(pc))}</b> : eur(qv(pc))}</td></tr>)}</tbody>
                 </table></div>
                 <div className="tbl-wrap"><table className="t">
-                  <thead><tr><th>Probabilità di avere almeno…</th><th>Prob.</th></tr></thead>
-                  <tbody>{goals.map((x, i) => <tr key={i}><td>{eur(x)} <span className="muted" style={{ fontSize: 11 }}>{i === 0 ? '(il versato)' : '(' + fmtPct(x / sim.inv - 1, 0) + ')'}</span></td><td className="num"><b>{fmt(pAt(x) * 100, 0)}%</b></td></tr>)}</tbody>
+                  <thead><tr><th>Quanto puoi perdere o guadagnare</th><th>Prob.</th></tr></thead>
+                  <tbody>
+                    {losses.map(l => <tr key={'l' + l.f}><td>Perdere più del {fmt(l.f * 100, 0)}% <span className="muted" style={{ fontSize: 11 }}>(sotto {eur(l.x)})</span></td><td className="num down"><b>{pc(l.p)}</b></td></tr>)}
+                    <tr><td>Perdere qualcosa <span className="muted" style={{ fontSize: 11 }}>(sotto {eur(sim.inv)}, il versato)</span></td><td className="num down"><b>{pc(pBelow(sim.inv))}</b></td></tr>
+                    <tr><td>Avere almeno il versato <span className="muted" style={{ fontSize: 11 }}>({eur(sim.inv)})</span></td><td className="num up"><b>{pc(pAt(sim.inv))}</b></td></tr>
+                    {gains.map(g => <tr key={'g' + g.f}><td>Guadagnare almeno il {fmt((g.f - 1) * 100, 0)}% <span className="muted" style={{ fontSize: 11 }}>({eur(g.x)})</span></td><td className="num up"><b>{pc(g.p)}</b></td></tr>)}
+                  </tbody>
                 </table></div>
               </div>
             </div>;
