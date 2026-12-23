@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.18.0">
+<meta name="app-version" content="1.19.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -222,7 +222,7 @@ nav.tabs-m button b{font-size:20px!important}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.19.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -309,7 +309,7 @@ const PRIORITY = Array.from(new Set([...OVERVIEW_TILES, '^VIX3M', '^IRX', '^TYX'
    ========================================================= */
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { let prev = null, nv = JSON.stringify(v); try { prev = localStorage.getItem(k); localStorage.setItem(k, nv); } catch (e) {} try { if (prev !== nv && SYNC_KEYS.includes(k)) syncMark(k); } catch (e) {} },
 };
 const NFC = {};
 const fmt = (v, d = 2) => { if (v == null || !isFinite(v)) return '—'; if (!NFC[d]) NFC[d] = new Intl.NumberFormat('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }); return NFC[d].format(v); };
@@ -1808,7 +1808,8 @@ function Settings({ settings, setSettings, onClose, toast, onReload }) {
     <div className="overlay" onClick={onClose}>
       <div className="sheet" onClick={e => e.stopPropagation()}>
         <div className="sh"><h2>Impostazioni</h2><button className="iconbtn close" onClick={onClose}>✕</button></div>
-        <label className="lbl" style={{ marginTop: 0 }}>Tema</label>
+        <SyncPanel />
+        <label className="lbl">Tema</label>
         <Seg opts={[['dark', '☾ Scuro'], ['light', '☀︎ Chiaro'], ['auto', '◐ Automatico']]} val={s.theme} set={v => setLook({ theme: v })} />
         <label className="lbl">Carattere</label>
         <div className="fontpick">{FONTS.map(f => (
@@ -2303,17 +2304,95 @@ function PfLock({ lock, onOk }) {
     </div>
   );
 }
-function PfLogin({ fb }) {
+function PfLogin({ fb, title, text }) {
   const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const go = () => { setErr(''); setBusy(true); fb.auth().signInWithEmailAndPassword(email.trim(), pw).catch(e => setErr(e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi' : 'Credenziali errate')).finally(() => setBusy(false)); };
   return (
     <div className="card">
-      <h3>Collega la Contabilità</h3>
-      <p className="muted" style={{ marginTop: 0, fontSize: 13, lineHeight: 1.45 }}>Il portafoglio si legge dalla tua Contabilità Personale (sola lettura). Accedi con lo stesso account una volta su questo dispositivo.</p>
+      <h3>{title || 'Collega la Contabilità'}</h3>
+      <p className="muted" style={{ marginTop: 0, fontSize: 13, lineHeight: 1.45 }}>{text || 'Il portafoglio si legge dalla tua Contabilità Personale (sola lettura). Accedi con lo stesso account una volta su questo dispositivo.'}</p>
       <label className="lbl">Email</label><input type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
       <label className="lbl">Password</label><input type="password" autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(); }} />
       <div className="btns" style={{ marginTop: 12 }}><button className="btn pri" onClick={go} disabled={busy || !email || !pw}>{busy ? 'Accesso…' : 'Accedi'}</button></div>
       {err && <div className="down" style={{ marginTop: 8, fontSize: 13 }}>{err}</div>}
+    </div>
+  );
+}
+
+/* =========================================================
+   SINCRONIZZAZIONE TRA DISPOSITIVI
+   Le preferenze (watchlist, dashboard, simulatore, barra, tema…) vengono salvate anche nel
+   Firebase della Contabilità, sotto mercati/prefs, con lo stesso account del Portafoglio.
+   Ogni voce ha la sua data di modifica: vince la più recente.
+   ========================================================= */
+const SYNC_KEYS = ['mercati_wl', 'mercati_dash', 'mercati_sim', 'mercati_pins', 'mercati_settings', 'mercati_chartmode', 'mercati_recent', 'mercati_pf_cfg', 'mercati_pf_proxy', 'mercati_pf_syms', 'mercati_sec_tickers'];
+function msync() { return window.__msync || (window.__msync = { user: null, status: 'off', last: 0, pending: new Set(), timer: null, subs: new Set(), started: false }); }
+function syncEmit() { msync().subs.forEach(f => { try { f(); } catch (e) {} }); }
+function syncTsGet() { try { return JSON.parse(localStorage.getItem('mercati_sync_ts') || '{}'); } catch (e) { return {}; } }
+function syncTsSet(o) { try { localStorage.setItem('mercati_sync_ts', JSON.stringify(o)); } catch (e) {} }
+function syncDev() { let d = localStorage.getItem('mercati_dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); try { localStorage.setItem('mercati_dev', d); } catch (e) {} } return d; }
+/* una preferenza è cambiata su questo dispositivo: la segno e la invio dopo un attimo */
+function syncMark(k) {
+  /* prima del primo allineamento con il cloud una modifica non può battere quelle remote: data "sconosciuta" */
+  const ts = syncTsGet(); ts[k] = msync().pulled ? Date.now() : (ts[k] || 1); syncTsSet(ts);
+  const S = msync(); S.pending.add(k);
+  clearTimeout(S.timer); S.timer = setTimeout(syncPush, 1200);
+}
+function syncPush(keys) {
+  const S = msync(); if (!S.user || !S.fb) return;
+  const ks = keys || Array.from(S.pending); S.pending.clear(); if (!ks.length) return;
+  const ts = syncTsGet(); const upd = {};
+  ks.forEach(k => { const v = localStorage.getItem(k); if (v == null) return; const t = ts[k] > 1 ? ts[k] : Date.now(); ts[k] = t; upd[k] = { v, t, d: syncDev() }; });
+  syncTsSet(ts); if (!Object.keys(upd).length) return;
+  S.status = 'sync'; syncEmit();
+  S.fb.database().ref('mercati/prefs').update(upd).then(() => { S.status = 'ok'; S.last = Date.now(); S.err = ''; syncEmit(); }).catch(e => { S.status = 'err'; S.err = e.code || e.message; ks.forEach(k => S.pending.add(k)); syncEmit(); });
+}
+async function syncStart(onRemote) {
+  const S = msync(); if (S.started) return; S.started = true; S.onRemote = onRemote;
+  let fb; try { fb = await pfLoadFirebase(); } catch (e) { S.status = 'err'; S.err = e.message; syncEmit(); return; }
+  S.fb = fb;
+  fb.auth().onAuthStateChanged(u => {
+    S.user = u || null; S.pulled = false; if (S.ref) { S.ref.off(); S.ref = null; }
+    if (!u) { S.status = 'off'; syncEmit(); return; }
+    S.status = 'sync'; syncEmit();
+    const ref = fb.database().ref('mercati/prefs'); S.ref = ref; let first = true;
+    ref.on('value', snap => {
+      const rem = snap.val() || {}; const ts = syncTsGet(); const changed = [], up = [];
+      SYNC_KEYS.forEach(k => {
+        const r = rem[k]; const has = localStorage.getItem(k) != null;
+        const lt = ts[k] || (has ? 1 : 0);                       /* dati locali senza data = più vecchi di qualunque dato remoto */
+        if (r && r.v != null && r.t > lt) {
+          if (r.d !== syncDev() || localStorage.getItem(k) !== r.v) { try { localStorage.setItem(k, r.v); } catch (e) {} changed.push(k); }
+          ts[k] = r.t;
+        } else if (has && lt > (r ? r.t : 0)) up.push(k);
+      });
+      syncTsSet(ts);
+      if (up.length) syncPush(up);
+      S.pulled = true; S.status = 'ok'; S.last = Date.now(); S.err = ''; syncEmit();
+      if (changed.length && S.onRemote) S.onRemote(changed, first);
+      first = false;
+    }, e => { S.status = 'err'; S.err = e.code || e.message; syncEmit(); });
+  });
+}
+function useSync() { const [, f] = useState(0); useEffect(() => { const S = msync(); const h = () => f(x => x + 1); S.subs.add(h); return () => S.subs.delete(h); }, []); return msync(); }
+function SyncPanel() {
+  const S = useSync(); const [fb, setFb] = useState(null); const [fbErr, setFbErr] = useState('');
+  useEffect(() => { pfLoadFirebase().then(setFb).catch(e => setFbErr(e.message)); }, []);
+  const hm = t => t ? new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+  const mail = S.user && (S.user.email || '').replace(/^(.{2}).*(@.*)$/, '$1…$2');
+  return (
+    <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', margin: '4px 0 8px' }}>
+      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>☁︎ Sincronizzazione tra dispositivi</div>
+      {S.user ? <>
+        <div style={{ fontSize: 13 }}>
+          <span className={S.status === 'err' ? 'down' : 'up'}>●</span> Collegato come <b>{mail}</b>
+          {S.status === 'ok' && S.last ? <span className="muted"> · allineato alle {hm(S.last)}</span> : S.status === 'sync' ? <span className="muted"> · sincronizzo…</span> : null}
+          {S.status === 'err' && <span className="down"> · errore: {S.err}</span>}
+        </div>
+        <p className="muted" style={{ fontSize: 12, lineHeight: 1.45, margin: '6px 0' }}>Watchlist, dashboard, simulatore, barra in basso, tema e carattere sono uguali su tutti i dispositivi collegati con questo account. Le modifiche arrivano sugli altri in pochi secondi.</p>
+        <div className="btns"><button className="btn" onClick={() => syncPush(SYNC_KEYS.filter(k => localStorage.getItem(k) != null))}>Invia ora le preferenze di questo dispositivo</button></div>
+      </> : fb ? <PfLogin fb={fb} title="Accedi per sincronizzare" text="Usa lo stesso account della Contabilità Personale (è lo stesso del Portafoglio): watchlist, dashboard e preferenze diventano uguali su telefono e computer." />
+        : <p className="muted" style={{ fontSize: 12.5, margin: 0 }}>{fbErr ? 'Sincronizzazione non disponibile ora (' + fbErr + ').' : 'Carico…'}</p>}
     </div>
   );
 }
@@ -3444,6 +3523,15 @@ function App() {
   const [pins, setPinsS] = useState(() => { const p = LS.get('mercati_pins', null); return Array.isArray(p) && p.length ? p.filter(k => TABS.some(x => x[0] === k)).slice(0, 4) : TAB_PINS_DEF; });
   const setPins = p => { setPinsS(p); LS.set('mercati_pins', p); };
   const [showMore, setShowMore] = useState(false);
+  const [syncNews, setSyncNews] = useState(false);
+  useEffect(() => {
+    syncStart((changed, first) => {
+      /* all'apertura applico subito le preferenze arrivate da un altro dispositivo; dopo, chiedo prima di ricaricare */
+      const lastR = Number(sessionStorage.getItem('msync_r') || 0);
+      if (first && Date.now() - lastR > 15000) { try { sessionStorage.setItem('msync_r', String(Date.now())); } catch (e) {} location.reload(); }
+      else setSyncNews(true);
+    });
+  }, []);
   const [tab, setTab] = useState(() => { const t = LS.get('mercati_tab', 'dash'); return TABS.some(x => x[0] === t) ? t : 'dash'; });
   const [intra, setIntra] = useState(cache.intra || {});
   const [daily, setDaily] = useState(cache.daily || {});
@@ -3622,6 +3710,7 @@ function App() {
       </nav>
       {showMore && <AltroSheet tab={tab} pins={pins} setPins={setPins} onPick={k => { setTab(k); setShowMore(false); }} onClose={() => setShowMore(false)} />}
 
+      {syncNews && <div className="banner">Preferenze aggiornate da un altro dispositivo. <a href="#" onClick={e => { e.preventDefault(); location.reload(); }}>Mostra</a> · <a href="#" onClick={e => { e.preventDefault(); setSyncNews(false); }}>Più tardi</a></div>}
       {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
       {!err && noData && busy && <div className="banner">Primo caricamento in corso{progress ? ` (${Math.min(progress.n, progress.tot)}/${progress.tot})` : ''}: i riquadri si riempiono man mano che arrivano i dati.{!workerBase() && ' Con i proxy pubblici può volerci qualche minuto: con il Worker (anche quello di Listino) è molto più veloce.'}</div>}
 
