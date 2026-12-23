@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.17.1">
+<meta name="app-version" content="1.17.2">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -209,7 +209,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.17.1';
+const APP_VERSION = '1.17.2';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -2813,16 +2813,24 @@ function simMonthly(sym, raw) {
   const ck = sym + (raw ? '#raw' : '');
   if (SIMC[ck]) return SIMC[ck];
   const p = (async () => {
-    const j = await fetchVia(chartUrl(sym, 'max', '1mo') + '&events=div%7Csplit', { prio: 0 });
+    /* con range=max Yahoo dà barre trimestrali per gli storici lunghi: chiedo un intervallo di date esplicito per avere tutti i mesi */
+    const p2 = (Math.floor(Date.now() / 864e5) + 1) * 86400;
+    const j = await fetchVia(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=0&period2=${p2}&interval=1mo&includePrePost=false&events=div%7Csplit`, { prio: 0 });
     const r = j && j.chart && j.chart.result && j.chart.result[0];
     if (!r || !r.timestamp) throw new Error('nessuno storico per ' + sym);
     const adj = r.indicators.adjclose && r.indicators.adjclose[0] && r.indicators.adjclose[0].adjclose;
     const a = adj && adj.some(v => v != null) ? adj : r.indicators.quote[0].close;
     const m = {}; r.timestamp.forEach((t, i) => { const v = a[i]; if (v != null && isFinite(v) && v > 0) m[monthKey(t)] = v; });
+    /* mesi mancanti (fino a 6 di fila): interpolazione geometrica tra i due prezzi noti */
+    const ks = Object.keys(m).sort();
+    for (let i = 1; i < ks.length; i++) {
+      const miss = []; let k = nextMonth(ks[i - 1]); while (k < ks[i] && miss.length < 7) { miss.push(k); k = nextMonth(k); }
+      if (miss.length && miss.length <= 6) { const a0 = m[ks[i - 1]], a1 = m[ks[i]], g = Math.pow(a1 / a0, 1 / (miss.length + 1)); miss.forEach((mk, j) => { m[mk] = a0 * Math.pow(g, j + 1); }); }
+    }
     let cur = (r.meta && r.meta.currency) || 'EUR'; cur = { GBp: 'GBP', ILA: 'ILS', ZAc: 'ZAR' }[cur] || cur;
     if (!raw && cur !== 'EUR') {
       const fx = await simMonthly('EUR' + cur + '=X', true);
-      Object.keys(m).forEach(k => { if (fx.m[k]) m[k] = m[k] / fx.m[k]; else delete m[k]; });
+      Object.keys(m).forEach(k => { const f = fx.m[k] || fx.m[nextMonth(k)]; if (f) m[k] = m[k] / f; else delete m[k]; });
     }
     if (Object.keys(m).length < 13) throw new Error('storico troppo corto per ' + sym);
     return { m, cur };
