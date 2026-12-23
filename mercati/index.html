@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.16.0">
+<meta name="app-version" content="1.17.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -169,6 +169,8 @@ table.t tr.click{cursor:pointer}
 .dtools{display:flex;gap:4px}
 .dtools button{background:var(--panel2);border:1px solid var(--border);border-radius:7px;width:30px;height:28px;font-size:13px;color:var(--text);text-transform:none;letter-spacing:0}
 .dtools button:disabled{opacity:.35}
+.simrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border)}
+.simf{display:flex;align-items:center;gap:4px;flex-shrink:0}.simf input{width:68px;padding:7px 8px;text-align:right}
 @media(max-width:440px){nav.tabs{padding-left:0;padding-right:0}nav.tabs button{min-width:0;flex:1 1 0;padding:4px 0;font-size:9px;letter-spacing:-.2px;overflow:hidden;white-space:nowrap}nav.tabs button b{font-size:17px}}
 .fundt td,.fundt th{white-space:nowrap}
 .mov{display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid var(--border)}
@@ -207,7 +209,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -1045,52 +1047,21 @@ function Tile({ s, M, onOpen }) {
 /* =========================================================
    SCHEDE
    ========================================================= */
-function Panoramica({ M, regime, analysis, onOpen, copyForClaude }) {
+/* posizionamento tattico per asset class (ex Panoramica, ora blocco della dashboard) */
+function AllocTable({ analysis, onOpen }) {
   return (
-    <div>
-      <div className="card">
-        <h3>Mercati principali</h3>
-        <div className="tiles">{OVERVIEW_TILES.map(s => <Tile key={s} s={s} M={M} onOpen={onOpen} />)}</div>
-      </div>
-      <div className="grid g3">
-        <div className="card brief">
-          <h3>Nota di mercato <span className="r"><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copyForClaude}>Copia per Claude</button></span></h3>
-          {analysis.sections.length ? analysis.sections.map((s, i) => <div key={i}><h4>{s.t}</h4>{s.p.map((p, j) => <p key={j}>{p}</p>)}</div>) : <p className="muted">In attesa dei dati…</p>}
-        </div>
-        <div>
-          <div className="card">
-            <h3>Regime di rischio</h3>
-            {regime ? <>
-              <Gauge score={regime.score} label={regime.label} />
-              <div style={{ marginTop: 8 }}>{regime.comps.map((c, i) => (
-                <div className="comp" key={i}>
-                  <div>{c.label}<small>{c.detail}</small></div>
-                  <div className="bar"><div style={{ left: c.score >= 0 ? '50%' : (50 + c.score * 50) + '%', width: Math.abs(c.score) * 50 + '%', background: c.score >= 0 ? 'var(--up)' : 'var(--down)' }} /></div>
-                </div>))}
-              </div>
-            </> : <p className="muted">In attesa dei dati storici…</p>}
-          </div>
-          <div className="card">
-            <h3>Da monitorare</h3>
-            {analysis.flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}
-          </div>
-        </div>
-      </div>
-      <div className="card">
-        <h3>Posizionamento tattico <span className="r muted" style={{ fontSize: 11 }}>segnali quantitativi trend + momentum</span></h3>
-        <div className="tbl-wrap">
-          <table className="t">
-            <thead><tr><th>Asset class</th><th>Oggi</th><th>1M</th><th>3M</th><th>YTD</th><th>Trend</th><th>Segnale</th></tr></thead>
-            <tbody>{analysis.alloc.map(a => (
-              <tr key={a.s} className="click" onClick={() => onOpen(a.s)}>
-                <td>{a.n}</td><td className={sgn(a.m.chgPct)}>{fmtPct(a.m.chgPct)}</td><td className={sgn(a.m.perf.m)}>{fmtPct(a.m.perf.m, 1)}</td>
-                <td className={sgn(a.m.perf.m3)}>{fmtPct(a.m.perf.m3, 1)}</td><td className={sgn(a.m.perf.ytd)}>{fmtPct(a.m.perf.ytd, 1)}</td>
-                <td>{a.m.trend ? TREND_LABEL[a.m.trend] : '—'}</td><td>{a.sig ? <span className={'badge b-' + a.sig.k}>{a.sig.label}</span> : '—'}</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <div className="tbl-wrap">
+      <table className="t">
+        <thead><tr><th>Asset class</th><th>Oggi</th><th>1M</th><th>3M</th><th>YTD</th><th>Trend</th><th>Segnale</th></tr></thead>
+        <tbody>{analysis.alloc.map(a => (
+          <tr key={a.s} className="click" onClick={() => onOpen(a.s)}>
+            <td>{a.n}</td><td className={sgn(a.m.chgPct)}>{fmtPct(a.m.chgPct)}</td><td className={sgn(a.m.perf.m)}>{fmtPct(a.m.perf.m, 1)}</td>
+            <td className={sgn(a.m.perf.m3)}>{fmtPct(a.m.perf.m3, 1)}</td><td className={sgn(a.m.perf.ytd)}>{fmtPct(a.m.perf.ytd, 1)}</td>
+            <td>{a.m.trend ? TREND_LABEL[a.m.trend] : '—'}</td><td>{a.sig ? <span className={'badge b-' + a.sig.k}>{a.sig.label}</span> : '—'}</td>
+          </tr>))}
+        </tbody>
+      </table>
+      {!analysis.alloc.length && <p className="muted">In attesa dei dati…</p>}
     </div>
   );
 }
@@ -1771,6 +1742,7 @@ function Detail({ s, M, onClose, wl, setWl, toast, onOpen }) {
           <button className="btn" onClick={copy}>Copia per Claude</button>
           <a className="btn" href={`https://finance.yahoo.com/quote/${encodeURIComponent(s)}`} target="_blank" rel="noopener noreferrer">Yahoo Finance ↗</a>
         </div>
+        {data && <Previsioni s={s} it={it} price={m.price} equity={meta.instrumentType === 'EQUITY' || (!meta.instrumentType && !!HOLD_NAME[s])} />}
         {(meta.instrumentType === 'EQUITY' || (!meta.instrumentType && HOLD_NAME[s])) && <Fundamentals s={s} price={m.price} priceCur={meta.currency} onData={setFund} />}
         <Holdings s={s} onOpen={onOpen} />
         <div className="card" style={{ marginTop: 14 }}>
@@ -2649,23 +2621,448 @@ function Portafoglio({ M, setPfSyms, regime, onOpen }) {
 /* =========================================================
    DASHBOARD PERSONALIZZABILE
    ========================================================= */
+/* =========================================================
+   GRAFICO A VENTAGLIO (simulatore e previsioni)
+   ========================================================= */
+/* t: istanti (secondi); line: storico; bands: lo/hi (80%), lo2/hi2 (50%), mid (centrale), con null dove non servono */
+function FanChart({ t, line, bands, lines = [], marks = [], height = 250, width, yFmt, legend = true }) {
+  const [hover, setHover] = useState(null); const ref = useRef(null);
+  const W = width || 640, H = height, pl = 4, pr = 60, pt = 10, pb = 22; const n = t.length;
+  const ok = v => v != null && isFinite(v);
+  const vals = [].concat(line || [], bands ? bands.lo.concat(bands.hi) : [], ...lines.map(l => l.c), ...marks.map(m => [m.lo, m.hi, m.v])).filter(ok);
+  if (n < 2 || !vals.length) return <div className="muted" style={{ padding: 30, textAlign: 'center' }}>Nessun dato per il grafico</div>;
+  let mn = Math.min(...vals), mx = Math.max(...vals); const pad = (mx - mn) * 0.06 || Math.abs(mx) * 0.05 || 1; mn -= pad; mx += pad;
+  const X = i => pl + i / (n - 1) * (W - pl - pr);
+  const Y = v => pt + (1 - (v - mn) / (mx - mn)) * (H - pt - pb);
+  const path = arr => { let d = '', on = false; arr.forEach((v, i) => { if (!ok(v)) { on = false; return; } d += (on ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1) + ' '; on = true; }); return d; };
+  const area = (lo, hi) => { const ix = []; for (let i = 0; i < n; i++) if (ok(lo[i]) && ok(hi[i])) ix.push(i); if (ix.length < 2) return ''; return 'M' + ix.map(i => X(i).toFixed(1) + ' ' + Y(hi[i]).toFixed(1)).join(' L') + ' L' + ix.slice().reverse().map(i => X(i).toFixed(1) + ' ' + Y(lo[i]).toFixed(1)).join(' L') + ' Z'; };
+  const yf = yFmt || (v => fmt(v, autoDec(v)));
+  const xl = i => fmtDate(new Date(t[i] * 1000));
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => mn + (mx - mn) * f);
+  const xIdx = [0, Math.floor(n / 3), Math.floor(2 * n / 3), n - 1];
+  const f0 = bands ? bands.mid.findIndex(ok) : -1;
+  const onMove = e => { const r = ref.current.getBoundingClientRect(); const cx = ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width * W; setHover(Math.round(clamp((cx - pl) / (W - pl - pr), 0, 1) * (n - 1))); };
+  const tipParts = i => {
+    const p = [];
+    if (line && ok(line[i])) p.push(['Storico', line[i]]);
+    if (bands && ok(bands.mid[i])) { p.push(['Centrale', bands.mid[i]]); p.push(['80% tra', bands.lo[i], bands.hi[i]]); }
+    lines.forEach(l => { if (ok(l.c[i])) p.push([l.label, l.c[i]]); });
+    return p;
+  };
+  const AC = 'var(--accent)';
+  return (
+    <div className="chartbox">
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', touchAction: 'pan-y' }} onMouseMove={onMove} onTouchMove={onMove} onTouchStart={onMove} onMouseLeave={() => setHover(null)}>
+        {ticks.map((v, i) => <g key={i}><line x1={pl} x2={W - pr} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={W - pr + 6} y={Y(v) + 4} fill="var(--muted)" fontSize="11">{yf(v)}</text></g>)}
+        {xIdx.map((i, k) => <text key={k} x={X(i)} y={H - 6} fill="var(--muted)" fontSize="10.5" textAnchor={k === 0 ? 'start' : k === 3 ? 'end' : 'middle'}>{xl(i)}</text>)}
+        {bands && <path d={area(bands.lo, bands.hi)} fill={AC} fillOpacity="0.13" />}
+        {bands && bands.lo2 && <path d={area(bands.lo2, bands.hi2)} fill={AC} fillOpacity="0.2" />}
+        {f0 > 0 && <line x1={X(f0)} x2={X(f0)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 4" />}
+        {f0 > 0 && <text x={X(f0) + 4} y={pt + 10} fill="var(--muted)" fontSize="10">oggi</text>}
+        {lines.map((l, i) => <path key={i} d={path(l.c)} fill="none" stroke={l.color} strokeWidth="1.4" strokeDasharray={l.dash ? '4 4' : undefined} />)}
+        {line && <path d={path(line)} fill="none" stroke="var(--text)" strokeWidth="1.8" />}
+        {bands && <path d={path(bands.mid)} fill="none" stroke={AC} strokeWidth="2" strokeDasharray="6 4" />}
+        {marks.map((m, i) => <g key={i}>
+          {ok(m.lo) && ok(m.hi) && <line x1={X(m.i)} x2={X(m.i)} y1={Y(m.hi)} y2={Y(m.lo)} stroke={m.color} strokeWidth="3" strokeLinecap="round" opacity="0.55" />}
+          {ok(m.v) && <circle cx={X(m.i)} cy={Y(m.v)} r="5" fill={m.color} stroke="var(--panel)" strokeWidth="1.5" />}
+        </g>)}
+        {hover != null && <line x1={X(hover)} x2={X(hover)} y1={pt} y2={H - pb} stroke="var(--muted)" strokeDasharray="2 3" />}
+      </svg>
+      {hover != null && <div className="tip num">{xl(hover)}{tipParts(hover).map((p, k) => <span key={k}> · {p[0]} <b>{p.length === 3 ? yf(p[1]) + ' – ' + yf(p[2]) : yf(p[1])}</b></span>)}</div>}
+      {legend && <div className="legend">
+        {line && <span style={{ color: 'var(--text)' }}>Storico</span>}
+        {bands && <span style={{ color: AC }}>Centrale · fascia 50% e 80%</span>}
+        {lines.map((l, i) => <span key={i} style={{ color: l.color }}>{l.label}</span>)}
+        {marks.map((m, i) => <span key={'m' + i} style={{ color: m.color }}>{m.label}</span>)}
+      </div>}
+    </div>
+  );
+}
+const normCdf = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x)); const d = 0.3989422804 * Math.exp(-x * x / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
+const Z10 = 1.2815516, Z25 = 0.6744898;
+
+/* =========================================================
+   PREVISIONI DI PREZZO (forchetta statistica + target analisti)
+   ========================================================= */
+async function loadTargets(sym) {
+  const key = 'mercati_tgt_' + sym; const c = LS.get(key, null);
+  if (c && Date.now() - c.t < 12 * 36e5) return c.d;
+  const j = await fetchVia(`https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(sym)}?modules=financialData,recommendationTrend`, { prio: 0 });
+  const r = j && j.quoteSummary && j.quoteSummary.result && j.quoteSummary.result[0];
+  if (!r) throw new Error((j && j.quoteSummary && j.quoteSummary.error && j.quoteSummary.error.description) || 'nessun dato');
+  const fd = r.financialData || {}; const raw = x => x && x.raw != null ? x.raw : null;
+  const tr = ((r.recommendationTrend && r.recommendationTrend.trend) || [])[0] || null;
+  const d = { mean: raw(fd.targetMeanPrice), med: raw(fd.targetMedianPrice), hi: raw(fd.targetHighPrice), lo: raw(fd.targetLowPrice), n: raw(fd.numberOfAnalystOpinions), rec: fd.recommendationKey || null,
+    trend: tr ? { sb: tr.strongBuy || 0, b: tr.buy || 0, h: tr.hold || 0, s: tr.sell || 0, ss: tr.strongSell || 0 } : null };
+  LS.set(key, { t: Date.now(), d }); return d;
+}
+const REC_IT = { strong_buy: 'Acquisto forte', buy: 'Acquistare', hold: 'Mantenere', underperform: 'Sottopesare', sell: 'Vendere', strong_sell: 'Vendita forte' };
+const FC_H = [['1', '1M'], ['3', '3M'], ['6', '6M'], ['12', '1A'], ['24', '2A']];
+function Previsioni({ s, it, price, equity, compact }) {
+  const [h, setH] = useState(12); const [ip, setIp] = useState('neutra');
+  const [hist, setHist] = useState(null); const [err, setErr] = useState(''); const [tg, setTg] = useState(null); const [tgErr, setTgErr] = useState('');
+  useEffect(() => {
+    let vivo = true; setHist(null); setErr('');
+    loadChart(s, '5y', '1wk').then(d => { if (!vivo) return; const c = clean(d.t, d.c); if (c.c.length < 30) throw new Error('storico troppo corto'); setHist(c); }).catch(e => vivo && setErr(e.message));
+    return () => { vivo = false; };
+  }, [s]);
+  useEffect(() => {
+    let vivo = true; setTg(null); setTgErr('');
+    if (equity) loadTargets(s).then(d => vivo && setTg(d)).catch(e => vivo && setTgErr(e.message));
+    return () => { vivo = false; };
+  }, [s, equity]);
+  const model = useMemo(() => {
+    if (!hist) return null;
+    const c = hist.c, t = hist.t; const k0 = Math.max(1, c.length - 104); const lr = [];
+    for (let i = k0; i < c.length; i++) if (c[i] > 0 && c[i - 1] > 0) lr.push(Math.log(c[i] / c[i - 1]));
+    const avg = lr.reduce((a, b) => a + b, 0) / lr.length;
+    const sig = Math.sqrt(lr.reduce((a, b) => a + (b - avg) * (b - avg), 0) / Math.max(1, lr.length - 1) * 52);
+    const yrs = (t[t.length - 1] - t[0]) / (365.25 * 864e2);
+    const trend = yrs > 1 && c[0] > 0 ? clamp(Math.log(c[c.length - 1] / c[0]) / yrs, -0.3, 0.3) : 0;
+    return { sig, trend, yrs };
+  }, [hist]);
+  if (it && it.y) return null;
+  const head = !compact && <h3>Previsioni <span className="r muted" style={{ fontSize: 11 }}>stime statistiche, non certezze</span></h3>;
+  if (err) return <div className={compact ? '' : 'card'} style={compact ? null : { marginTop: 14 }}>{head}<p className="muted">Previsioni non disponibili: {err}</p></div>;
+  if (!model) return <div className={compact ? '' : 'card'} style={compact ? null : { marginTop: 14 }}>{head}<p className="muted">Calcolo le previsioni…</p></div>;
+  const p0 = price != null && isFinite(price) ? price : hist.c[hist.c.length - 1];
+  const mu = ip === 'trend' ? model.trend : 0; const sig = model.sig;
+  const q = (tau, z) => p0 * Math.exp(mu * tau + z * sig * Math.sqrt(tau));
+  /* grafico: storico recente + ventaglio futuro a passi settimanali */
+  const wk = Math.max(4, Math.round(h * 4.345)); const back = Math.min(hist.c.length - 1, Math.max(13, Math.round(wk * 1.3)), 104);
+  const hc = hist.c.slice(-back - 1), ht = hist.t.slice(-back - 1); const tNow = Date.now() / 1000;
+  const T = ht.slice(0, -1).concat([tNow]); const L = hc.slice(0, -1).concat([p0]);
+  const B = { lo: L.map(() => null), hi: L.map(() => null), lo2: L.map(() => null), hi2: L.map(() => null), mid: L.map(() => null) };
+  const lastI = L.length - 1; ['lo', 'hi', 'lo2', 'hi2', 'mid'].forEach(k => { B[k][lastI] = p0; });
+  for (let w = 1; w <= wk; w++) {
+    const tau = w / 52.18; T.push(tNow + w * 7 * 864e2); L.push(null);
+    B.lo.push(q(tau, -Z10)); B.hi.push(q(tau, Z10)); B.lo2.push(q(tau, -Z25)); B.hi2.push(q(tau, Z25)); B.mid.push(q(tau, 0));
+  }
+  const tgOk = tg && tg.mean && p0 && tg.mean / p0 < 5 && tg.mean / p0 > 0.2;
+  const marks = tgOk && h >= 12 ? [{ i: Math.min(T.length - 1, lastI + 52), v: tg.mean, lo: tg.lo, hi: tg.hi, color: '#a78bfa', label: 'Target analisti a 12 mesi' }] : [];
+  const yf = v => fmtPx(v, it || {});
+  const rows = [1, 3, 6, 12, 24].map(mm => { const tau = mm / 12; return { mm, lo: q(tau, -Z10), mid: q(tau, 0), hi: q(tau, Z10) }; });
+  const pTarget = tgOk ? 1 - normCdf((Math.log(tg.mean / p0) - mu) / sig) : null;
+  const tr = tg && tg.trend; const trTot = tr ? tr.sb + tr.b + tr.h + tr.s + tr.ss : 0;
+  return (
+    <div className={compact ? '' : 'card'} style={compact ? null : { marginTop: 14 }}>
+      {head}
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+        <div style={{ flex: '1 1 180px', minWidth: 0 }}><Seg opts={FC_H} val={String(h)} set={v => setH(Number(v))} /></div>
+        <div style={{ flex: '1 1 180px', minWidth: 0 }}><Seg opts={[['neutra', 'Senza tendenza'], ['trend', 'Trend 5 anni']]} val={ip} set={setIp} /></div>
+      </div>
+      <ChartFS title={'Previsioni · ' + ((it && it.n) || nameOf(s))} render={(w, hh) => <FanChart t={T} line={L} bands={B} marks={marks} yFmt={yf} width={w} height={hh || (compact ? 210 : 240)} />} />
+      {tgOk && <div style={{ marginTop: 8 }}>
+        <label className="lbl" style={{ marginTop: 4 }}>Cosa dicono gli analisti (prezzo obiettivo a 12 mesi)</label>
+        <div className="stats" style={{ marginTop: 0 }}>
+          <div className="stat"><div className="k">Target medio</div><div className="v num">{yf(tg.mean)}</div><div className={'num ' + sgn(tg.mean / p0 - 1)} style={{ fontSize: 11.5, fontWeight: 700 }}>{fmtPct(tg.mean / p0 - 1, 1)} da oggi</div></div>
+          <div className="stat"><div className="k">Forchetta</div><div className="v num" style={{ fontSize: 13 }}>{yf(tg.lo)} – {yf(tg.hi)}</div><div className="muted" style={{ fontSize: 11 }}>{tg.n ? tg.n + ' analisti' : ''}</div></div>
+          <div className="stat"><div className="k">Consenso</div><div className="v" style={{ fontSize: 13.5 }}>{REC_IT[tg.rec] || '—'}</div>{pTarget != null && <div className="muted" style={{ fontSize: 11 }}>prob. statistica di arrivarci: {fmt(pTarget * 100, 0)}%</div>}</div>
+        </div>
+        {trTot > 0 && <div style={{ marginTop: 8 }}>
+          <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden' }}>
+            {[[tr.sb, '#15803d'], [tr.b, '#22c55e'], [tr.h, '#94a3b8'], [tr.s, '#f97316'], [tr.ss, '#ef4444']].map(([v, col], i) => v ? <div key={i} style={{ width: v / trTot * 100 + '%', background: col }} /> : null)}
+          </div>
+          <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>Acquisto forte {tr.sb} · Acquistare {tr.b} · Mantenere {tr.h} · Vendere {tr.s} · Vendita forte {tr.ss}</div>
+        </div>}
+      </div>}
+      {equity && !tg && !tgErr && <p className="muted" style={{ fontSize: 12 }}>Carico i prezzi obiettivo degli analisti…</p>}
+      {equity && (tgErr || (tg && !tgOk)) && <p className="muted" style={{ fontSize: 11.5 }}>Prezzi obiettivo degli analisti non disponibili per questo titolo{tgErr && !/^[A-Z-]+$/.test(s) ? ' (servono il Worker di Mercati attivo)' : ''}.</p>}
+      {!compact && <div className="tbl-wrap" style={{ marginTop: 10 }}><table className="t">
+        <thead><tr><th>Tra</th><th>Pessimistico</th><th>Centrale</th><th>Ottimistico</th></tr></thead>
+        <tbody>{rows.map(r => <tr key={r.mm}><td>{r.mm < 12 ? r.mm + (r.mm === 1 ? ' mese' : ' mesi') : r.mm / 12 + (r.mm === 12 ? ' anno' : ' anni')}</td>
+          <td className="num">{yf(r.lo)} <span className="down" style={{ fontSize: 11 }}>{fmtPct(r.lo / p0 - 1, 0)}</span></td>
+          <td className="num">{yf(r.mid)}</td>
+          <td className="num">{yf(r.hi)} <span className="up" style={{ fontSize: 11 }}>{fmtPct(r.hi / p0 - 1, 0)}</span></td></tr>)}</tbody>
+      </table></div>}
+      <p className="muted" style={{ fontSize: 11, lineHeight: 1.45, margin: '8px 0 0' }}>
+        {compact ? `Volatilità ${fmt(sig * 100, 0)}% annua. ` : `Forchetta statistica dalla volatilità degli ultimi 2 anni (${fmt(sig * 100, 0)}% annua): secondo il modello, 8 volte su 10 il prezzo finisce tra pessimistico e ottimistico (fascia chiara), 5 volte su 10 nella fascia scura. ${ip === 'trend' ? `Ipotesi "trend": prolunga la crescita media degli ultimi 5 anni (${fmtPct(Math.exp(model.trend) - 1, 1)} annuo), che non è detto continui. ` : 'Ipotesi "senza tendenza": centrale uguale al prezzo di oggi, la scelta più prudente. '}`}
+        Nessuno conosce il prezzo futuro: sono scenari, non consigli di investimento.</p>
+    </div>
+  );
+}
+
+/* =========================================================
+   SIMULATORE DI INVESTIMENTO
+   ========================================================= */
+const SIM_PRESETS = [
+  { id: 'world', n: 'Azionario mondo', d: 'ETF MSCI World · IWDA', sym: 'IWDA.AS', tax: 0.26 },
+  { id: 'sp', n: 'Azioni USA (S&P 500)', d: 'ETF iShares S&P 500 · SXR8', sym: 'SXR8.DE', tax: 0.26 },
+  { id: 'eu', n: 'Azioni Europa', d: 'ETF Stoxx Europe 600 · EXSA', sym: 'EXSA.DE', tax: 0.26 },
+  { id: 'it', n: 'Azioni Italia', d: 'ETF FTSE MIB · ETFMIB', sym: 'ETFMIB.MI', tax: 0.26 },
+  { id: 'gov', n: 'Titoli di Stato euro', d: 'ETF governativi area euro · EUNH', sym: 'EUNH.DE', tax: 0.125 },
+  { id: 'gov13', n: 'Titoli di Stato 1-3 anni', d: 'ETF governativi brevi · IBGS', sym: 'IBGS.AS', tax: 0.125 },
+  { id: 'cash', n: 'Monetario', d: 'ETF tasso overnight euro · XEON', sym: 'XEON.DE', tax: 0.26 },
+  { id: 'gold', n: 'Oro', d: 'oro in euro', sym: 'GC=F', tax: 0.26 },
+  { id: 'btc', n: 'Bitcoin', d: 'bitcoin in euro · tasse 33%', sym: 'BTC-EUR', tax: 0.33 },
+  { id: 'btp', n: 'BTP a tasso fisso', d: 'rendimento fisso, tasse 12,5%', fix: 0.035, tax: 0.125 },
+  { id: 'dep', n: 'Conto deposito', d: 'tasso fisso lordo, tasse 26%', fix: 0.03, tax: 0.26 },
+];
+const SIM_DEF = { mode: 'fut', v0: 10000, pac: 200, anni: 10, back: 10, items: [{ k: 'world', w: 100 }], ter: 0.2, infl: 2, tasse: true, bollo: true, adj: 0, target: '' };
+function simInfo(x) {
+  const p = SIM_PRESETS.find(q => q.id === x.k);
+  if (p) return { ...p, fix: p.fix != null ? (x.rate != null && x.rate !== '' ? Number(x.rate) / 100 : p.fix) : null };
+  return { id: x.k, n: nameOf(x.sym), d: x.sym, sym: x.sym, fix: null, tax: /-(EUR|USD)$/.test(x.sym) ? 0.33 : 0.26 };
+}
+const SIMC = {};
+const monthKey = ts => { const d = new Date((ts + 3 * 864e2) * 1000); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
+const nextMonth = k => { let [y, m] = k.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); };
+const keyTs = k => { const [y, m] = k.split('-').map(Number); return Date.UTC(y, m - 1, 15) / 1000; };
+/* storico mensile in euro, con i dividendi reinvestiti quando Yahoo li fornisce */
+function simMonthly(sym, raw) {
+  const ck = sym + (raw ? '#raw' : '');
+  if (SIMC[ck]) return SIMC[ck];
+  const p = (async () => {
+    const j = await fetchVia(chartUrl(sym, 'max', '1mo') + '&events=div%7Csplit', { prio: 0 });
+    const r = j && j.chart && j.chart.result && j.chart.result[0];
+    if (!r || !r.timestamp) throw new Error('nessuno storico per ' + sym);
+    const adj = r.indicators.adjclose && r.indicators.adjclose[0] && r.indicators.adjclose[0].adjclose;
+    const a = adj && adj.some(v => v != null) ? adj : r.indicators.quote[0].close;
+    const m = {}; r.timestamp.forEach((t, i) => { const v = a[i]; if (v != null && isFinite(v) && v > 0) m[monthKey(t)] = v; });
+    let cur = (r.meta && r.meta.currency) || 'EUR'; cur = { GBp: 'GBP', ILA: 'ILS', ZAc: 'ZAR' }[cur] || cur;
+    if (!raw && cur !== 'EUR') {
+      const fx = await simMonthly('EUR' + cur + '=X', true);
+      Object.keys(m).forEach(k => { if (fx.m[k]) m[k] = m[k] / fx.m[k]; else delete m[k]; });
+    }
+    if (Object.keys(m).length < 13) throw new Error('storico troppo corto per ' + sym);
+    return { m, cur };
+  })();
+  SIMC[ck] = p; p.catch(() => { delete SIMC[ck]; });
+  return p;
+}
+/* rendimenti mensili sul periodo comune (l'ultimo tratto senza buchi) */
+function simReturns(maps) {
+  if (!maps.length) return { keys: [], R: [] };
+  let keys = Object.keys(maps[0].m).filter(k => maps.every(x => x.m[k] != null)).sort();
+  let st = keys.length - 1; while (st > 0 && nextMonth(keys[st - 1]) === keys[st]) st--;
+  keys = keys.slice(st);
+  const R = []; for (let i = 1; i < keys.length; i++) R.push(maps.map(x => x.m[keys[i]] / x.m[keys[i - 1]] - 1));
+  return { keys, R };
+}
+/* un percorso: rendimenti, costi annui, bollo, versamenti mensili, ribilanciamento annuale */
+function simPath(C, months, v0, pac, o, rowAt, keepTwr) {
+  const n = C.length; const h = C.map(c => c.w * v0); const vals = new Float64Array(months + 1); vals[0] = v0;
+  const twr = keepTwr ? new Float64Array(months + 1) : null; if (twr) twr[0] = 1; let idx = 1;
+  for (let t = 1; t <= months; t++) {
+    const row = rowAt(t - 1); let before = 0, after = 0;
+    for (let k = 0; k < n; k++) { const c = C[k]; before += h[k]; const r = c.fixM != null ? c.fixM : row[c.col] + o.adjM; h[k] = h[k] * (1 + r) * (1 - c.terM); if (o.bollo && t % 12 === 0) h[k] *= 0.998; after += h[k]; }
+    if (twr) { idx *= before > 0 ? after / before : 1; twr[t] = idx; }
+    let tot = 0;
+    for (let k = 0; k < n; k++) { h[k] += pac * C[k].w; tot += h[k]; }
+    if (n > 1 && t % 12 === 0) for (let k = 0; k < n; k++) h[k] = tot * C[k].w;
+    vals[t] = tot;
+  }
+  return { vals, twr };
+}
+function simMC(C, R, months, v0, pac, o) {
+  const nP = months > 300 ? 1200 : 2000; const rnd = pfRng(20261223); const L = R.length; const step = months > 120 ? 3 : 1;
+  const ts = []; for (let t = 0; t <= months; t += step) ts.push(t); if (ts[ts.length - 1] !== months) ts.push(months);
+  const snap = ts.map(() => new Float64Array(nP)); const fin = new Float64Array(nP);
+  for (let p = 0; p < nP; p++) {
+    let s = 0; const rowAt = t => { if (!L) return null; if (t % 12 === 0) s = Math.floor(rnd() * L); return R[(s + t % 12) % L]; };
+    const { vals } = simPath(C, months, v0, pac, o, rowAt);
+    for (let i = 0; i < ts.length; i++) snap[i][p] = vals[ts[i]]; fin[p] = vals[months];
+  }
+  const q = (a, pc) => a[Math.min(a.length - 1, Math.floor(pc * (a.length - 1)))];
+  const pts = ts.map((t, i) => { const a = Array.from(snap[i]).sort((x, y) => x - y); return { t, p10: q(a, 0.1), p25: q(a, 0.25), p50: q(a, 0.5), p75: q(a, 0.75), p90: q(a, 0.9), vers: v0 + pac * t }; });
+  return { pts, fin: Array.from(fin).sort((x, y) => x - y) };
+}
+const MESI_IT = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+const keyLabel = k => { const [y, m] = k.split('-').map(Number); return MESI_IT[m - 1] + ' ' + y; };
+
+function Simulatore() {
+  const [cfg, setCfgS] = useState(() => ({ ...SIM_DEF, ...LS.get('mercati_sim', {}) }));
+  const setCfg = p => setCfgS(c => { const n = { ...c, ...p }; LS.set('mercati_sim', n); return n; });
+  const [adding, setAdding] = useState(false);
+  const [data, setData] = useState({}); const [errs, setErrs] = useState({});
+  const infos = cfg.items.map(simInfo);
+  const syms = Array.from(new Set(infos.filter(i => i.sym).map(i => i.sym)));
+  useEffect(() => {
+    syms.forEach(s => {
+      if (data[s] || errs[s]) return;
+      simMonthly(s).then(d => setData(o => ({ ...o, [s]: d }))).catch(e => setErrs(o => ({ ...o, [s]: e.message })));
+    });
+  }, [syms.join(',')]);
+  const okSyms = syms.filter(s => data[s]); const pending = syms.filter(s => !data[s] && !errs[s]);
+  const num = (v, d) => (v === '' || v == null || !isFinite(Number(v))) ? d : Number(v);
+  const v0 = Math.max(0, num(cfg.v0, 0)), pac = Math.max(0, num(cfg.pac, 0));
+  const sim = useMemo(() => {
+    if (pending.length) return null;
+    const use = cfg.items.map((x, i) => ({ x, I: infos[i] })).filter(o => (o.I.fix != null || data[o.I.sym]) && num(o.x.w, 0) > 0);
+    if (!use.length) return { empty: true };
+    const wTot = use.reduce((a, o) => a + num(o.x.w, 0), 0);
+    const { keys, R } = simReturns(okSyms.filter(s => use.some(o => o.I.sym === s)).map(s => data[s]));
+    const colOf = s => okSyms.filter(q => use.some(o => o.I.sym === q)).indexOf(s);
+    const C = use.map(o => ({ w: num(o.x.w, 0) / wTot, tax: o.I.tax, fixM: o.I.fix != null ? Math.pow(1 + o.I.fix, 1 / 12) - 1 : null, terM: o.I.fix != null ? 0 : Math.max(0, num(cfg.ter, 0)) / 1200, col: o.I.sym ? colOf(o.I.sym) : -1 }));
+    const opt = { bollo: !!cfg.bollo, adjM: num(cfg.adj, 0) / 1200 };
+    const taxRate = cfg.tasse ? C.reduce((a, c) => a + c.w * c.tax, 0) : 0;
+    const hasMkt = C.some(c => c.fixM == null);
+    if (hasMkt && R.length < 24) return { short: true };
+    /* statistiche storiche del mix (prima dei costi) */
+    let st = null;
+    if (hasMkt) {
+      const rp = R.map(row => C.reduce((a, c) => a + c.w * (c.fixM != null ? c.fixM : row[c.col]), 0));
+      const g = Math.exp(rp.reduce((a, r) => a + Math.log(1 + r), 0) / rp.length * 12) - 1;
+      const av = rp.reduce((a, b) => a + b, 0) / rp.length; const vol = Math.sqrt(rp.reduce((a, b) => a + (b - av) * (b - av), 0) / (rp.length - 1) * 12);
+      st = { g, vol, from: keys[0], yrs: R.length / 12 };
+    }
+    const net = (f, inv) => f - Math.max(0, f - inv) * taxRate;
+    if (cfg.mode === 'hist') {
+      const maxBack = hasMkt ? Math.floor(R.length / 12) : 30;
+      const back = clamp(Math.round(num(cfg.back, 10)), 1, maxBack); const months = back * 12;
+      const start = hasMkt ? R.length - months : 0;
+      const { vals, twr } = simPath(C, months, v0, pac, opt, t => hasMkt ? R[start + t] : null, true);
+      const now = new Date(); const lastK = hasMkt ? keys[keys.length - 1] : now.getUTCFullYear() + '-' + String(now.getUTCMonth() + 1).padStart(2, '0');
+      const ks = []; let k = lastK; for (let i = 0; i <= months; i++) { ks.unshift(k); const [y, m] = k.split('-').map(Number); k = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); }
+      const inv = v0 + pac * months; const fin = vals[months];
+      let peak = 0, mdd = 0; for (let i = 0; i <= months; i++) { peak = Math.max(peak, twr[i]); mdd = Math.min(mdd, twr[i] / peak - 1); }
+      let w12 = null, b12 = null; for (let i = 12; i <= months; i++) { const r = twr[i] / twr[i - 12] - 1; w12 = w12 == null ? r : Math.min(w12, r); b12 = b12 == null ? r : Math.max(b12, r); }
+      const flows = [{ d: ks[0] + '-15', a: -v0 }]; for (let i = 1; i <= months; i++) if (pac) flows.push({ d: ks[i] + '-15', a: -pac }); flows.push({ d: ks[months] + '-16', a: fin });
+      return { hist: true, st, ks, vals: Array.from(vals), inv, fin, net: net(fin, inv), mdd, w12, b12, irr: pfXirr(flows), cagr: Math.pow(twr[months], 12 / months) - 1, back, maxBack, taxRate };
+    }
+    const anni = clamp(Math.round(num(cfg.anni, 10)), 1, 40); const months = anni * 12;
+    const mc = simMC(C, R, months, v0, pac, opt); const inv = v0 + pac * months;
+    const nets = mc.fin.map(f => net(f, inv));
+    const qn = pc => nets[Math.min(nets.length - 1, Math.floor(pc * (nets.length - 1)))];
+    const tgt = num(cfg.target, 0);
+    return { fut: true, st, anni, pts: mc.pts, inv, n10: qn(0.1), n50: qn(0.5), n90: qn(0.9), pLoss: nets.filter(v => v < inv).length / nets.length, pTgt: tgt > 0 ? nets.filter(v => v >= tgt).length / nets.length : null, tgt, taxRate };
+  }, [JSON.stringify(cfg), okSyms.join(','), pending.length]);
+
+  const setItem = (i, p) => setCfg({ items: cfg.items.map((x, j) => j === i ? { ...x, ...p } : x) });
+  const addItem = x => { setCfg({ items: cfg.items.concat({ w: cfg.items.length ? 0 : 100, ...x }) }); setAdding(false); };
+  const wSum = cfg.items.reduce((a, x) => a + num(x.w, 0), 0);
+  const eur = v => pfEur(v); const kEur = v => Math.abs(v) >= 1e6 ? fmt(v / 1e6, 2) + ' mln €' : fmt(v / 1000, v >= 1e5 ? 0 : 1) + 'k €';
+  const stat = (k, v, sub, cls) => <div className="stat"><div className="k">{k}</div><div className={'v num ' + (cls || '')}>{v}</div>{sub ? <div className="muted" style={{ fontSize: 11 }}>{sub}</div> : null}</div>;
+  const chk = (k, l) => <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, marginTop: 8 }}><input type="checkbox" checked={!!cfg[k]} onChange={e => setCfg({ [k]: e.target.checked })} style={{ width: 18, height: 18, margin: 0 }} />{l}</label>;
+  return (
+    <div>
+      <div className="card">
+        <h3>Simulatore di investimento</h3>
+        <Seg opts={[['fut', 'Quanto potrebbe rendere'], ['hist', 'Come sarebbe andata']]} val={cfg.mode} set={v => setCfg({ mode: v })} />
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', marginTop: 10 }}>
+          <PfNum label="Importo iniziale" value={cfg.v0} set={v => setCfg({ v0: v })} step={1000} suffix="€" />
+          <PfNum label="Versamento mensile" value={cfg.pac} set={v => setCfg({ pac: v })} step={50} suffix="€" />
+          {cfg.mode === 'fut'
+            ? <PfNum label="Per quanti anni" value={cfg.anni} set={v => setCfg({ anni: v })} suffix="anni" />
+            : <PfNum label="Partendo da" value={cfg.back} set={v => setCfg({ back: v })} suffix="anni fa" />}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>Su cosa investi <span className="r muted" style={{ fontSize: 11.5 }}>{cfg.items.length > 1 ? `pesi: ${fmt(wSum, 0)}%${Math.abs(wSum - 100) > 0.5 && wSum > 0 ? ' → riportati a 100%' : ''}` : ''}</span></h3>
+        {cfg.items.map((x, i) => { const I = infos[i]; const d = I.sym && data[I.sym]; const e = I.sym && errs[I.sym]; return (
+          <div key={i} className="simrow">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>{I.n}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>{I.d}{I.sym ? (e ? <span className="down"> · {e}</span> : d ? ' · dati da ' + keyLabel(Object.keys(d.m).sort()[0]) : ' · carico…') : ''}</div>
+            </div>
+            {I.fix != null && <div className="simf"><input type="number" inputMode="decimal" step="0.1" value={x.rate != null ? x.rate : I.fix * 100} onChange={ev => setItem(i, { rate: ev.target.value })} aria-label="Tasso annuo" /><span className="muted">% anno</span></div>}
+            {cfg.items.length > 1 && <div className="simf"><input type="number" inputMode="decimal" step="5" value={x.w} onChange={ev => setItem(i, { w: ev.target.value === '' ? '' : Number(ev.target.value) })} aria-label="Peso" /><span className="muted">%</span></div>}
+            <button className="iconbtn" style={{ width: 32, height: 32 }} onClick={() => setCfg({ items: cfg.items.filter((_, j) => j !== i) })} aria-label={'Togli ' + I.n}>✕</button>
+          </div>); })}
+        {!cfg.items.length && <p className="muted">Scegli almeno uno strumento.</p>}
+        {adding || !cfg.items.length ? <div style={{ marginTop: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+            {SIM_PRESETS.filter(p => !cfg.items.some(x => x.k === p.id)).map(p => <button key={p.id} className="btn" style={{ padding: '5px 10px', fontSize: 12.5 }} onClick={() => addItem({ k: p.id })}>{p.n}</button>)}
+          </div>
+          <SymbolPicker onPick={s => addItem({ k: 'sym:' + s, sym: s })} placeholder="…oppure cerca un'azione, un ETF, un fondo…" />
+          {cfg.items.length > 0 && <div style={{ textAlign: 'right', marginTop: 6 }}><button className="btn" style={{ padding: '5px 10px', fontSize: 12.5 }} onClick={() => setAdding(false)}>Chiudi</button></div>}
+        </div> : <button className="btn" style={{ marginTop: 10 }} onClick={() => setAdding(true)}>＋ Aggiungi strumento</button>}
+        <details style={{ marginTop: 12 }}>
+          <summary className="muted" style={{ cursor: 'pointer', fontSize: 13 }}>Costi, tasse e ipotesi</summary>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', marginTop: 6 }}>
+            <PfNum label="Costi annui dei fondi (TER)" value={cfg.ter} set={v => setCfg({ ter: v })} step={0.05} suffix="%" />
+            <PfNum label="Inflazione attesa" value={cfg.infl} set={v => setCfg({ infl: v })} step={0.5} suffix="%" />
+            {cfg.mode === 'fut' && <PfNum label="Correzione rendimento" value={cfg.adj} set={v => setCfg({ adj: v })} step={0.5} suffix="% anno" />}
+            {cfg.mode === 'fut' && <PfNum label="Obiettivo (facoltativo)" value={cfg.target} set={v => setCfg({ target: v })} step={1000} suffix="€" />}
+          </div>
+          {chk('tasse', 'Tasse sul guadagno (26%, 12,5% titoli di Stato, 33% cripto)')}
+          {chk('bollo', 'Imposta di bollo 0,2% annuo')}
+        </details>
+      </div>
+
+      {pending.length > 0 && <div className="card"><p className="muted" style={{ margin: 0 }}>Carico lo storico mensile di {pending.map(s => nameOf(s)).join(', ')}…</p></div>}
+      {sim && sim.empty && <div className="card"><p className="muted" style={{ margin: 0 }}>Aggiungi uno strumento con un peso maggiore di zero per vedere la simulazione.</p></div>}
+      {sim && sim.short && <div className="card"><p className="muted" style={{ margin: 0 }}>Il periodo in comune tra questi strumenti è troppo corto (meno di 2 anni) per una simulazione seria.</p></div>}
+
+      {sim && sim.fut && (() => {
+        const t0 = Date.now() / 1000; const T = sim.pts.map(p => t0 + p.t * 30.44 * 864e2);
+        const B = { lo: sim.pts.map(p => p.p10), hi: sim.pts.map(p => p.p90), lo2: sim.pts.map(p => p.p25), hi2: sim.pts.map(p => p.p75), mid: sim.pts.map(p => p.p50) };
+        const realF = Math.pow(1 + num(cfg.infl, 0) / 100, sim.anni);
+        const marks = [1, 3, 5, 10, 15, 20, 25, 30, 40].filter(a => a < sim.anni).concat(sim.anni);
+        const at = a => sim.pts.reduce((b, p) => Math.abs(p.t - a * 12) < Math.abs(b.t - a * 12) ? p : b, sim.pts[0]);
+        return <>
+          <div className="card">
+            <h3>Tra {sim.anni} {sim.anni === 1 ? 'anno' : 'anni'} <span className="r muted" style={{ fontSize: 11 }}>{sim.taxRate ? 'al netto delle tasse' : 'prima delle tasse'}</span></h3>
+            <div className="stats" style={{ marginTop: 0 }}>
+              {stat('Versi in totale', eur(sim.inv))}
+              {stat('Scenario centrale', eur(sim.n50), pfEurS(sim.n50 - sim.inv) + ' (' + fmtPct(sim.n50 / sim.inv - 1, 0) + ')', sgn(sim.n50 - sim.inv))}
+              {stat('Se va male', eur(sim.n10), '1 volta su 10 va peggio', sgn(sim.n10 - sim.inv))}
+              {stat('Se va bene', eur(sim.n90), '1 volta su 10 va meglio', 'up')}
+              {stat('Probabilità di perdere', fmt(sim.pLoss * 100, 0) + '%', 'chiudere sotto il versato')}
+              {stat("In euro di oggi", eur(sim.n50 / realF), 'centrale, inflazione ' + fmt(num(cfg.infl, 0), 1) + '%')}
+              {sim.pTgt != null && stat('Arrivare a ' + eur(sim.tgt), fmt(sim.pTgt * 100, 0) + '%', 'probabilità stimata')}
+            </div>
+            <ChartFS title="Simulazione · andamento possibile" render={(w, h) => <FanChart t={T} bands={B} lines={[{ c: sim.pts.map(p => p.vers), color: '#8796a5', label: 'Versato', dash: true }]} yFmt={kEur} width={w} height={h || 250} />} />
+            <div className="tbl-wrap" style={{ marginTop: 8 }}><table className="t">
+              <thead><tr><th>Dopo</th><th>Versato</th><th>Se va male</th><th>Centrale</th><th>Se va bene</th></tr></thead>
+              <tbody>{marks.map(a => { const p = at(a); return <tr key={a}><td>{a} {a === 1 ? 'anno' : 'anni'}</td><td className="num">{eur(p.vers)}</td><td className="num">{eur(p.p10)}</td><td className="num"><b>{eur(p.p50)}</b></td><td className="num">{eur(p.p90)}</td></tr>; })}</tbody>
+            </table></div>
+            <p className="muted" style={{ fontSize: 11, margin: '6px 0 0' }}>Valori in tabella e nel grafico prima delle tasse; i riquadri in alto sono {sim.taxRate ? 'al netto delle tasse (aliquota media ' + fmt(sim.taxRate * 100, 1) + '%)' : 'senza tasse'}.</p>
+          </div>
+          <div className="card">
+            <h3>Come è calcolato</h3>
+            <p className="muted" style={{ fontSize: 12, lineHeight: 1.5, margin: 0 }}>
+              {sim.st ? `Rimescolo a blocchi di 12 mesi i rendimenti mensili reali degli strumenti scelti, dividendi compresi e convertiti in euro, da ${keyLabel(sim.st.from)} a oggi (${fmt(sim.st.yrs, 0)} anni: rendimento medio ${fmtPct(sim.st.g, 1)} annuo, volatilità ${fmtPct(sim.st.vol, 0)}). ` : 'Solo strumenti a tasso fisso: il risultato è certo, salvo il rischio dell\'emittente. '}
+              Ogni simulazione crea migliaia di futuri possibili rispettando come gli strumenti si sono mossi insieme. Tolgo i costi dei fondi{cfg.bollo ? ' e il bollo' : ''}, ribilancio una volta l'anno{num(cfg.adj, 0) ? ` e correggo il rendimento di ${fmtPct(num(cfg.adj, 0) / 100, 1)} l'anno` : ''}. Le tasse sono calcolate alla fine sul guadagno totale, in modo semplificato.
+              Il passato non garantisce il futuro: è uno strumento per ragionare, non una promessa né una consulenza.</p>
+          </div>
+        </>;
+      })()}
+
+      {sim && sim.hist && (() => {
+        const T = sim.ks.map(keyTs);
+        return <div className="card">
+          <h3>Da {keyLabel(sim.ks[0])} a oggi <span className="r muted" style={{ fontSize: 11 }}>{sim.back < num(cfg.back, 10) ? `dati disponibili: ${sim.maxBack} anni` : ''}</span></h3>
+          <div className="stats" style={{ marginTop: 0 }}>
+            {stat('Hai versato', eur(sim.inv))}
+            {stat('Oggi varrebbe', eur(sim.fin), pfEurS(sim.fin - sim.inv) + ' (' + fmtPct(sim.fin / sim.inv - 1, 0) + ')', sgn(sim.fin - sim.inv))}
+            {stat('Netto dopo le tasse', eur(sim.net), sim.taxRate ? 'aliquota media ' + fmt(sim.taxRate * 100, 1) + '%' : 'tasse escluse')}
+            {stat('Rendimento annuo dei tuoi soldi', fmtPct(sim.irr, 1), 'tenendo conto dei versamenti', sgn(sim.irr))}
+            {stat("Rendimento annuo dell'investimento", fmtPct(sim.cagr, 1), 'dopo i costi', sgn(sim.cagr))}
+            {stat('Peggior calo', fmtPct(sim.mdd, 0), 'dal massimo al minimo', 'down')}
+            {sim.w12 != null && stat('Peggiori / migliori 12 mesi', fmtPct(sim.w12, 0) + ' / ' + fmtPct(sim.b12, 0))}
+          </div>
+          <ChartFS title={'Come sarebbe andata · da ' + keyLabel(sim.ks[0])} render={(w, h) => <LineChart t={T} c={sim.vals} overlays={[{ c: sim.ks.map((_, i) => sim.inv - pac * (sim.ks.length - 1 - i)), color: '#8796a5', label: 'Versato' }]} color="#2dd4bf" yFmt={kEur} width={w} height={h || 250} />} />
+          <p className="muted" style={{ fontSize: 11, lineHeight: 1.45, margin: '8px 0 0' }}>Prezzi mensili reali con dividendi reinvestiti, convertiti in euro; costi dei fondi{cfg.bollo ? ' e bollo' : ''} sottratti, ribilanciamento annuale. Con versamenti mensili il "peggior calo" è misurato sull'investimento, non sul conto.</p>
+        </div>;
+      })()}
+    </div>
+  );
+}
+
 const WIDGETS = {
   tiles: { n: 'Riquadri titoli', d: 'Prezzo, variazione e mini grafico dei titoli che scegli', ic: '▣', syms: true, def: { syms: ['^GSPC', 'FTSEMIB.MI', 'EURUSD=X', 'GC=F'] } },
   list: { n: 'Lista titoli', d: 'Elenco con prezzo, oggi e performance a scelta', ic: '☰', syms: true, def: { syms: ['ENI.MI', 'ISP.MI', 'RACE.MI'], pk: 'm' } },
   chart: { n: 'Grafico di un titolo', d: 'Linea o candele, periodo a scelta, schermo intero', ic: '📈', sym: true, def: { sym: 'FTSEMIB.MI', range: '6mo', mode: 'line' } },
   compare: { n: 'Confronto rendimenti', d: 'Più titoli sullo stesso grafico, partendo da 0%', ic: '⇄', syms: true, max: 5, def: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI'], range: '1y' } },
   fund: { n: 'Bilancio in breve', d: 'Ricavi, margini, debito e P/E di un\'azienda', ic: '🏛', sym: true, def: { sym: 'RACE.MI' } },
-  regime: { n: 'Regime di rischio', d: 'Il termometro risk-on / risk-off', ic: '◐', def: {} },
+  regime: { n: 'Regime di rischio', d: 'Il termometro risk-on / risk-off e i suoi componenti', ic: '◐', def: {} },
   brief: { n: 'Nota di mercato', d: 'La sintesi automatica da analista', ic: '✎', def: {} },
   flags: { n: 'Da monitorare', d: 'I segnali di rischio rilevati', ic: '⚠', def: {} },
   heat: { n: 'Heatmap settori', d: 'Settori USA o Europa colorati per performance', ic: '▦', def: { area: 'US', hk: 'd' } },
   curve: { n: 'Curve dei rendimenti', d: 'Treasury USA ed Euro AAA', ic: '％', def: {} },
   news: { n: 'Notizie', d: 'Un feed di notizie a scelta', ic: '📰', def: { feed: 'it' } },
+  alloc: { n: 'Posizionamento tattico', d: 'Segnali trend + momentum per asset class', ic: '⚖', def: {} },
+  fcst: { n: 'Previsione di un titolo', d: 'Forchetta di prezzo futura e target degli analisti', ic: '🔭', sym: true, def: { sym: 'ENI.MI' } },
 };
 const DASH_DEFAULT = [
-  { type: 'tiles', size: 'L', cfg: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI', 'EURUSD=X', 'GC=F', 'BTC-USD'] } },
+  { type: 'tiles', size: 'L', cfg: { syms: OVERVIEW_TILES.slice() } },
+  { type: 'brief', size: 'S', cfg: {} },
   { type: 'regime', size: 'S', cfg: {} },
+  { type: 'flags', size: 'S', cfg: {} },
   { type: 'chart', size: 'S', cfg: { sym: 'FTSEMIB.MI', range: '6mo', mode: 'line' } },
+  { type: 'alloc', size: 'L', cfg: {} },
   { type: 'compare', size: 'L', cfg: { syms: ['^GSPC', '^STOXX50E', 'FTSEMIB.MI'], range: '1y' } },
   { type: 'news', size: 'L', cfg: { feed: 'it' } },
 ].map((w, i) => ({ id: 'd' + i, ...w }));
@@ -2832,7 +3229,7 @@ function DashHeat({ cfg, M, onOpen }) {
   return <div className="heat">{items.map(i => ({ i, v: val(M[i.s]) })).sort((a, b) => (b.v ?? -9) - (a.v ?? -9)).map(({ i, v }) => (
     <button key={i.s} style={{ background: heatColor(v != null ? v / (hk === 'd' ? 1 : hk === 'w' ? 2 : hk === 'm' ? 3 : 5) : null) }} onClick={() => onOpen(i.s)}><div className="hn">{i.n}</div><div className="hv num">{fmtPct(v, 1)}</div></button>))}</div>;
 }
-function Widget({ w, M, regime, analysis, ecb, onOpen }) {
+function Widget({ w, M, regime, analysis, ecb, onOpen, copyForClaude }) {
   const c = w.cfg || {};
   switch (w.type) {
     case 'tiles': return (c.syms || []).length ? <div className="tiles">{c.syms.map(s => <Tile key={s} s={s} M={M} onOpen={onOpen} />)}</div> : <p className="muted">Nessun titolo: aggiungili con ✎ Modifica → ⚙.</p>;
@@ -2840,8 +3237,21 @@ function Widget({ w, M, regime, analysis, ecb, onOpen }) {
     case 'chart': return c.sym ? <DashChart cfg={c} /> : <p className="muted">Scegli il titolo con ✎ Modifica → ⚙.</p>;
     case 'compare': return <DashCompare cfg={c} />;
     case 'fund': return c.sym ? <DashFund cfg={c} M={M} /> : <p className="muted">Scegli l'azienda con ✎ Modifica → ⚙.</p>;
-    case 'regime': return regime ? <Gauge score={regime.score} label={regime.label} /> : <p className="muted">In attesa dei dati storici…</p>;
-    case 'brief': return <div className="brief">{analysis.sections.slice(0, 3).map((s, i) => <div key={i}><h4>{s.t}</h4>{s.p.map((p, j) => <p key={j}>{p}</p>)}</div>)}</div>;
+    case 'regime': return regime ? <div>
+      <Gauge score={regime.score} label={regime.label} />
+      <div style={{ marginTop: 8 }}>{regime.comps.map((c, i) => (
+        <div className="comp" key={i}>
+          <div>{c.label}<small>{c.detail}</small></div>
+          <div className="bar"><div style={{ left: c.score >= 0 ? '50%' : (50 + c.score * 50) + '%', width: Math.abs(c.score) * 50 + '%', background: c.score >= 0 ? 'var(--up)' : 'var(--down)' }} /></div>
+        </div>))}
+      </div>
+    </div> : <p className="muted">In attesa dei dati storici…</p>;
+    case 'brief': return <div className="brief">
+      {analysis.sections.length ? analysis.sections.map((s, i) => <div key={i}><h4>{s.t}</h4>{s.p.map((p, j) => <p key={j}>{p}</p>)}</div>) : <p className="muted">In attesa dei dati…</p>}
+      {copyForClaude && <div style={{ marginTop: 8 }}><button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={copyForClaude}>Copia per Claude</button></div>}
+    </div>;
+    case 'alloc': return <AllocTable analysis={analysis} onOpen={onOpen} />;
+    case 'fcst': return c.sym ? <Previsioni s={c.sym} it={ITEM[c.sym] || { s: c.sym, n: nameOf(c.sym) }} price={M[c.sym] ? M[c.sym].price : null} equity={!ITEM[c.sym] || HOLD_NAME[c.sym] ? true : false} compact /> : <p className="muted">Scegli il titolo con ✎ Modifica → ⚙.</p>;
     case 'flags': return <div>{analysis.flags.map((f, i) => <div className="flag" key={i}><i className={f.l}>{f.l === 'alto' ? 'ALTO' : f.l === 'medio' ? 'MEDIO' : f.l === 'ok' ? 'OK' : 'INFO'}</i><span>{f.t}</span></div>)}</div>;
     case 'heat': return <DashHeat cfg={c} M={M} onOpen={onOpen} />;
     case 'curve': return <YieldCurve series={buildCurveSeries(M, ecb)} />;
@@ -2849,12 +3259,12 @@ function Widget({ w, M, regime, analysis, ecb, onOpen }) {
     default: return null;
   }
 }
-function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen }) {
+function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen, copyForClaude }) {
   const [edit, setEdit] = useState(false); const [adding, setAdding] = useState(false); const [conf, setConf] = useState(null);
   const upd = (id, f) => setDash(dash.map(w => w.id === id ? f(w) : w));
   const move = (i, d) => { const a = dash.slice(); const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; setDash(a); };
   const add = type => {
-    const W = WIDGETS[type]; const w = { id: 'w' + Date.now().toString(36), type, size: ['tiles', 'compare', 'news', 'list', 'brief', 'heat'].includes(type) ? 'L' : 'S', cfg: JSON.parse(JSON.stringify(W.def)) };
+    const W = WIDGETS[type]; const w = { id: 'w' + Date.now().toString(36), type, size: ['tiles', 'compare', 'news', 'list', 'heat', 'alloc'].includes(type) ? 'L' : 'S', cfg: JSON.parse(JSON.stringify(W.def)) };
     setDash(dash.concat(w)); setAdding(false); setEdit(true); if (W.syms || W.sym) setConf(w);
   };
   return (
@@ -2870,7 +3280,7 @@ function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen }) {
       <div className="dash">
         {dash.map((w, i) => { const W = WIDGETS[w.type]; if (!W) return null; return (
           <div key={w.id} className={'card dashw' + (w.size === 'L' ? ' w-L' : '') + (edit ? ' editing' : '')}>
-            <h3>{W.ic} {w.title || (W.sym && w.cfg.sym ? W.n.replace('di un titolo', '') .replace('in breve', '') .trim() + ' · ' + nameOf(w.cfg.sym) : W.n)}
+            <h3>{W.ic} {w.title || (W.sym && w.cfg.sym ? W.n.replace('di un titolo', '').replace('in breve', '').trim() + ' · ' + nameOf(w.cfg.sym) : W.n)}
               {edit && <span className="r dtools">
                 <button onClick={() => move(i, -1)} disabled={i === 0} aria-label="Sposta su">↑</button>
                 <button onClick={() => move(i, 1)} disabled={i === dash.length - 1} aria-label="Sposta giù">↓</button>
@@ -2879,7 +3289,7 @@ function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen }) {
                 <button onClick={() => setDash(dash.filter(x => x.id !== w.id))} aria-label="Elimina blocco" style={{ color: 'var(--down)' }}>✕</button>
               </span>}
             </h3>
-            <Widget w={w} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={onOpen} />
+            <Widget w={w} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={onOpen} copyForClaude={copyForClaude} />
           </div>); })}
       </div>
       {edit && dash.length > 0 && <div className="btns" style={{ marginTop: 12, justifyContent: 'center' }}><button className="btn" onClick={() => { if (confirm('Ripristinare la dashboard iniziale? I blocchi attuali verranno sostituiti.')) setDash(DASH_DEFAULT); }}>Ripristina dashboard iniziale</button></div>}
@@ -2889,13 +3299,13 @@ function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen }) {
   );
 }
 
-const TABS = [['dash', '⊞', 'Dashboard'], ['home', '◉', 'Panoramica'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['news', '☰', 'Notizie']];
+const TABS = [['dash', '⊞', 'Dashboard'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['sim', '∑', 'Simula'], ['news', '☰', 'Notizie']];
 const DAILY_EVERY = 15 * 60 * 1000, ECB_EVERY = 60 * 60 * 1000;
 
 function App() {
   const cache = useMemo(() => LS.get('mercati_cache_v1', {}), []);
   const [settings, setSettings] = useState(getSettings);
-  const [tab, setTab] = useState(LS.get('mercati_tab', 'home'));
+  const [tab, setTab] = useState(() => { const t = LS.get('mercati_tab', 'dash'); return TABS.some(x => x[0] === t) ? t : 'dash'; });
   const [intra, setIntra] = useState(cache.intra || {});
   const [daily, setDaily] = useState(cache.daily || {});
   const [ecb, setEcb] = useState(cache.ecb || null);
@@ -2937,7 +3347,17 @@ function App() {
     document.head.appendChild(l);
   }, [showSet]);
 
-  const [dash, setDashState] = useState(() => LS.get('mercati_dash', DASH_DEFAULT));
+  const [dash, setDashState] = useState(() => {
+    /* 1.17: la Panoramica confluisce nella dashboard. Chi aveva la dashboard iniziale riceve la nuova; chi l'aveva modificata riceve in coda i blocchi mancanti */
+    let d = LS.get('mercati_dash', null);
+    if (d && LS.get('mercati_dash_v', 1) < 2) {
+      if (d.map(w => w.type).join() === 'tiles,regime,chart,compare,news') d = DASH_DEFAULT;
+      else ['brief', 'flags', 'alloc'].forEach(t => { if (!d.some(w => w.type === t)) { const x = DASH_DEFAULT.find(w => w.type === t); d = d.concat({ ...x, id: 'm' + t }); } });
+      LS.set('mercati_dash', d);
+    }
+    LS.set('mercati_dash_v', 2);
+    return d || DASH_DEFAULT;
+  });
   const setDash = v => { setDashState(v); LS.set('mercati_dash', v); };
   const dashSyms = useMemo(() => dashSymbols(dash), [dash]);
   const dashRef = useRef(dashSyms); dashRef.current = dashSyms;
@@ -3061,13 +3481,13 @@ function App() {
       {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
       {!err && noData && busy && <div className="banner">Primo caricamento in corso{progress ? ` (${Math.min(progress.n, progress.tot)}/${progress.tot})` : ''}: i riquadri si riempiono man mano che arrivano i dati.{!workerBase() && ' Con i proxy pubblici può volerci qualche minuto: con il Worker (anche quello di Listino) è molto più veloce.'}</div>}
 
-      {tab === 'dash' && <Dashboard dash={dash} setDash={setDash} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={setDetail} />}
-      {tab === 'home' && <Panoramica M={M} regime={regime} analysis={analysis} onOpen={setDetail} copyForClaude={copyForClaude} />}
+      {tab === 'dash' && <Dashboard dash={dash} setDash={setDash} M={M} regime={regime} analysis={analysis} ecb={ecb} onOpen={setDetail} copyForClaude={copyForClaude} />}
       {tab === 'mkt' && <Mercati M={M} onOpen={setDetail} />}
       {tab === 'sect' && <Settori M={M} onOpen={setDetail} />}
       {tab === 'rates' && <Tassi M={M} ecb={ecb} onOpen={setDetail} />}
       {tab === 'wl' && <Watchlist M={M} wl={wl} setWl={setWl} onOpen={setDetail} />}
       {tab === 'pf' && <Portafoglio M={M} setPfSyms={setPfSyms} regime={regime} onOpen={setDetail} />}
+      {tab === 'sim' && <Simulatore />}
       {tab === 'news' && <Notizie wl={wl} />}
 
       <div className="foot">Dati: Yahoo Finance e Banca Centrale Europea · alcune borse con ritardo fino a 15–20 min · storici aggiornati {timeAgo(ts.d)}<br />Segnali quantitativi automatici a scopo informativo, non costituiscono consulenza finanziaria · v{APP_VERSION}</div>
