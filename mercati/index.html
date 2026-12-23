@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.17.6">
+<meta name="app-version" content="1.18.0">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -169,6 +169,18 @@ table.t tr.click{cursor:pointer}
 .dtools{display:flex;gap:4px}
 .dtools button{background:var(--panel2);border:1px solid var(--border);border-radius:7px;width:30px;height:28px;font-size:13px;color:var(--text);text-transform:none;letter-spacing:0}
 .dtools button:disabled{opacity:.35}
+@media(max-width:899px){nav.tabs-all{display:none!important}}
+@media(min-width:900px){nav.tabs-m{display:none!important}}
+nav.tabs-m button{flex:1 1 0;min-width:0;font-size:11px!important;letter-spacing:0!important;padding:5px 0!important;gap:3px}
+nav.tabs-m button b{font-size:20px!important}
+.altro{display:grid;grid-template-columns:1fr;gap:8px}
+@media(min-width:560px){.altro{grid-template-columns:1fr 1fr}}
+.altro-i{display:flex;align-items:center;gap:12px;text-align:left;background:var(--panel2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;color:var(--text);cursor:pointer;font:inherit}
+.altro-i b{font-size:22px;font-weight:400;width:28px;text-align:center;color:var(--accent)}
+.altro-i span{flex:1;display:flex;flex-direction:column;gap:2px}.altro-i strong{font-size:15px}.altro-i small{font-size:12px;color:var(--muted)}
+.altro-i i{font-style:normal;font-weight:800;font-size:16px;color:var(--muted)}
+.altro-i.on{border-color:var(--accent)}.altro-i.pin{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel2))}.altro-i.pin i{color:var(--accent)}
+.altro-i:disabled{opacity:.45}
 .tipb{font-size:12px;line-height:1.45;padding:6px 2px 0;min-height:24px}
 .simrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border)}
 .simf{display:flex;align-items:center;gap:4px;flex-shrink:0}.simf input{width:68px;padding:7px 8px;text-align:right}
@@ -210,7 +222,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.17.6';
+const APP_VERSION = '1.18.0';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -3398,12 +3410,40 @@ function Dashboard({ dash, setDash, M, regime, analysis, ecb, onOpen, copyForCla
   );
 }
 
+const TAB_PINS_DEF = ['dash', 'mkt', 'wl', 'pf'];
+const TAB_DESC = { dash: 'I tuoi blocchi personalizzati', mkt: 'Indici, valute, materie prime, cripto', sect: 'Settori e i loro titoli principali', rates: 'Curve dei tassi e spread', wl: 'I titoli che segui', pf: 'Il tuo portafoglio e le proiezioni', sim: 'Quanto può rendere un investimento', news: 'Le notizie dei mercati' };
+/* telefono: la barra in basso tiene 4 sezioni scelte + "Altro" con tutte le altre */
+function AltroSheet({ tab, pins, setPins, onPick, onClose }) {
+  const [edit, setEdit] = useState(false);
+  const toggle = k => pins.includes(k) ? (pins.length > 1 && setPins(pins.filter(x => x !== k))) : (pins.length < 4 && setPins(pins.concat(k)));
+  const list = edit ? TABS : TABS.filter(x => !pins.includes(x[0]));
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={e => e.stopPropagation()}>
+        <div className="sh"><h2 style={{ flex: 1 }}>{edit ? 'Barra in basso' : 'Altre sezioni'}</h2><button className="iconbtn" onClick={onClose} aria-label="Chiudi">✕</button></div>
+        {edit && <p className="muted" style={{ fontSize: 12.5, margin: '0 0 10px' }}>Scegli fino a 4 sezioni da tenere sempre nella barra ({pins.length}/4). Le altre restano qui in "Altro".</p>}
+        <div className="altro">
+          {list.map(([k, ic, l]) => { const on = pins.includes(k); return (
+            <button key={k} className={'altro-i' + (!edit && tab === k ? ' on' : '') + (edit && on ? ' pin' : '')} onClick={() => edit ? toggle(k) : onPick(k)} disabled={edit && !on && pins.length >= 4}>
+              <b>{ic}</b><span><strong>{l}</strong><small>{TAB_DESC[k]}</small></span>{edit && <i>{on ? '✓' : '+'}</i>}
+            </button>); })}
+        </div>
+        <div style={{ textAlign: 'center', marginTop: 12 }}>
+          <button className="btn" onClick={() => setEdit(!edit)}>{edit ? 'Fatto' : '✎ Scegli le sezioni della barra'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 const TABS = [['dash', '⊞', 'Dashboard'], ['mkt', '▤', 'Mercati'], ['sect', '▦', 'Settori'], ['rates', '％', 'Tassi'], ['wl', '★', 'Watchlist'], ['pf', '◈', 'Portafoglio'], ['sim', '∑', 'Simula'], ['news', '☰', 'Notizie']];
 const DAILY_EVERY = 15 * 60 * 1000, ECB_EVERY = 60 * 60 * 1000;
 
 function App() {
   const cache = useMemo(() => LS.get('mercati_cache_v1', {}), []);
   const [settings, setSettings] = useState(getSettings);
+  const [pins, setPinsS] = useState(() => { const p = LS.get('mercati_pins', null); return Array.isArray(p) && p.length ? p.filter(k => TABS.some(x => x[0] === k)).slice(0, 4) : TAB_PINS_DEF; });
+  const setPins = p => { setPinsS(p); LS.set('mercati_pins', p); };
+  const [showMore, setShowMore] = useState(false);
   const [tab, setTab] = useState(() => { const t = LS.get('mercati_tab', 'dash'); return TABS.some(x => x[0] === t) ? t : 'dash'; });
   const [intra, setIntra] = useState(cache.intra || {});
   const [daily, setDaily] = useState(cache.daily || {});
@@ -3575,7 +3615,12 @@ function App() {
         </div>
         <div className="sessions">{sessions.map(x => <span key={x.n} className={'chip ' + (x.st === 'open' ? 'open' : x.st === 'pre' ? 'pre' : '')}>{x.st === 'open' ? '●' : x.st === 'pre' ? '◐' : '○'} {x.n} {x.local}</span>)}</div>
       </header>
-      <nav className="tabs">{TABS.map(([k, ic, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{ic}</b>{l}</button>)}</nav>
+      <nav className="tabs tabs-all">{TABS.map(([k, ic, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{ic}</b>{l}</button>)}</nav>
+      <nav className="tabs tabs-m">
+        {pins.map(k => { const T = TABS.find(x => x[0] === k); return T ? <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><b>{T[1]}</b>{T[2]}</button> : null; })}
+        {(() => { const cur = !pins.includes(tab) && TABS.find(x => x[0] === tab); return <button className={cur ? 'on' : ''} onClick={() => setShowMore(true)}><b>{cur ? cur[1] : '⋯'}</b>{cur ? cur[2] : 'Altro'}</button>; })()}
+      </nav>
+      {showMore && <AltroSheet tab={tab} pins={pins} setPins={setPins} onPick={k => { setTab(k); setShowMore(false); }} onClose={() => setShowMore(false)} />}
 
       {err && <div className={'banner' + (noData ? ' err' : '')}>{noData ? 'Non riesco a scaricare i dati. ' : 'Ultimo aggiornamento non riuscito, mostro i dati precedenti. '}({err}){!settings.proxy && <> Per una connessione stabile configura il tuo Worker gratuito in <a href="#" onClick={e => { e.preventDefault(); setShowSet(true); }}>Impostazioni</a>.</>}</div>}
       {!err && noData && busy && <div className="banner">Primo caricamento in corso{progress ? ` (${Math.min(progress.n, progress.tot)}/${progress.tot})` : ''}: i riquadri si riempiono man mano che arrivano i dati.{!workerBase() && ' Con i proxy pubblici può volerci qualche minuto: con il Worker (anche quello di Listino) è molto più veloce.'}</div>}
