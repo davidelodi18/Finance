@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.17.0">
+<meta name="app-version" content="1.17.1">
 <meta name="theme-color" content="#0b0f14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -209,7 +209,7 @@ table.t tr.click{cursor:pointer}
 <div id="root"></div>
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 
 /* =========================================================
    UNIVERSO DI MONITORAGGIO (simboli Yahoo Finance)
@@ -2786,23 +2786,23 @@ function Previsioni({ s, it, price, equity, compact }) {
    SIMULATORE DI INVESTIMENTO
    ========================================================= */
 const SIM_PRESETS = [
-  { id: 'world', n: 'Azionario mondo', d: 'ETF MSCI World · IWDA', sym: 'IWDA.AS', tax: 0.26 },
-  { id: 'sp', n: 'Azioni USA (S&P 500)', d: 'ETF iShares S&P 500 · SXR8', sym: 'SXR8.DE', tax: 0.26 },
-  { id: 'eu', n: 'Azioni Europa', d: 'ETF Stoxx Europe 600 · EXSA', sym: 'EXSA.DE', tax: 0.26 },
-  { id: 'it', n: 'Azioni Italia', d: 'ETF FTSE MIB · ETFMIB', sym: 'ETFMIB.MI', tax: 0.26 },
-  { id: 'gov', n: 'Titoli di Stato euro', d: 'ETF governativi area euro · EUNH', sym: 'EUNH.DE', tax: 0.125 },
-  { id: 'gov13', n: 'Titoli di Stato 1-3 anni', d: 'ETF governativi brevi · IBGS', sym: 'IBGS.AS', tax: 0.125 },
-  { id: 'cash', n: 'Monetario', d: 'ETF tasso overnight euro · XEON', sym: 'XEON.DE', tax: 0.26 },
-  { id: 'gold', n: 'Oro', d: 'oro in euro', sym: 'GC=F', tax: 0.26 },
-  { id: 'btc', n: 'Bitcoin', d: 'bitcoin in euro · tasse 33%', sym: 'BTC-EUR', tax: 0.33 },
+  { id: 'world', n: 'Azionario mondo', d: 'ETF MSCI World · IWDA', sym: 'IWDA.AS', tax: 0.26 , exp: 0.065 },
+  { id: 'sp', n: 'Azioni USA (S&P 500)', d: 'ETF iShares S&P 500 · SXR8', sym: 'SXR8.DE', tax: 0.26 , exp: 0.065 },
+  { id: 'eu', n: 'Azioni Europa', d: 'ETF Stoxx Europe 600 · EXSA', sym: 'EXSA.DE', tax: 0.26 , exp: 0.065 },
+  { id: 'it', n: 'Azioni Italia', d: 'ETF FTSE MIB · ETFMIB', sym: 'ETFMIB.MI', tax: 0.26 , exp: 0.065 },
+  { id: 'gov', n: 'Titoli di Stato euro', d: 'ETF governativi area euro · EUNH', sym: 'EUNH.DE', tax: 0.125 , exp: 0.03 },
+  { id: 'gov13', n: 'Titoli di Stato 1-3 anni', d: 'ETF governativi brevi · IBGS', sym: 'IBGS.AS', tax: 0.125 , exp: 0.025 },
+  { id: 'cash', n: 'Monetario', d: 'ETF tasso overnight euro · XEON', sym: 'XEON.DE', tax: 0.26 , exp: 0.02 },
+  { id: 'gold', n: 'Oro', d: 'oro in euro', sym: 'GC=F', tax: 0.26 , exp: 0.04 },
+  { id: 'btc', n: 'Bitcoin', d: 'bitcoin in euro · tasse 33%', sym: 'BTC-EUR', tax: 0.33 , exp: 0.08 },
   { id: 'btp', n: 'BTP a tasso fisso', d: 'rendimento fisso, tasse 12,5%', fix: 0.035, tax: 0.125 },
   { id: 'dep', n: 'Conto deposito', d: 'tasso fisso lordo, tasse 26%', fix: 0.03, tax: 0.26 },
 ];
-const SIM_DEF = { mode: 'fut', v0: 10000, pac: 200, anni: 10, back: 10, items: [{ k: 'world', w: 100 }], ter: 0.2, infl: 2, tasse: true, bollo: true, adj: 0, target: '' };
+const SIM_DEF = { mode: 'fut', ipo: 'prud', v0: 10000, pac: 200, anni: 10, back: 10, items: [{ k: 'world', w: 100 }], ter: 0.2, infl: 2, tasse: true, bollo: true, adj: 0, target: '' };
 function simInfo(x) {
   const p = SIM_PRESETS.find(q => q.id === x.k);
   if (p) return { ...p, fix: p.fix != null ? (x.rate != null && x.rate !== '' ? Number(x.rate) / 100 : p.fix) : null };
-  return { id: x.k, n: nameOf(x.sym), d: x.sym, sym: x.sym, fix: null, tax: /-(EUR|USD)$/.test(x.sym) ? 0.33 : 0.26 };
+  return { id: x.k, n: nameOf(x.sym), d: x.sym, sym: x.sym, fix: null, tax: /-(EUR|USD)$/.test(x.sym) ? 0.33 : 0.26, exp: /-(EUR|USD)$/.test(x.sym) ? 0.08 : 0.065 };
 }
 const SIMC = {};
 const monthKey = ts => { const d = new Date((ts + 3 * 864e2) * 1000); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); };
@@ -2845,7 +2845,7 @@ function simPath(C, months, v0, pac, o, rowAt, keepTwr) {
   const twr = keepTwr ? new Float64Array(months + 1) : null; if (twr) twr[0] = 1; let idx = 1;
   for (let t = 1; t <= months; t++) {
     const row = rowAt(t - 1); let before = 0, after = 0;
-    for (let k = 0; k < n; k++) { const c = C[k]; before += h[k]; const r = c.fixM != null ? c.fixM : row[c.col] + o.adjM; h[k] = h[k] * (1 + r) * (1 - c.terM); if (o.bollo && t % 12 === 0) h[k] *= 0.998; after += h[k]; }
+    for (let k = 0; k < n; k++) { const c = C[k]; before += h[k]; const r = c.fixM != null ? c.fixM : row[c.col] + c.adjK + o.adjM; h[k] = h[k] * (1 + r) * (1 - c.terM); if (o.bollo && t % 12 === 0) h[k] *= 0.998; after += h[k]; }
     if (twr) { idx *= before > 0 ? after / before : 1; twr[t] = idx; }
     let tot = 0;
     for (let k = 0; k < n; k++) { h[k] += pac * C[k].w; tot += h[k]; }
@@ -2894,7 +2894,10 @@ function Simulatore() {
     const { keys, R } = simReturns(okSyms.filter(s => use.some(o => o.I.sym === s)).map(s => data[s]));
     const colOf = s => okSyms.filter(q => use.some(o => o.I.sym === q)).indexOf(s);
     const C = use.map(o => ({ w: num(o.x.w, 0) / wTot, tax: o.I.tax, fixM: o.I.fix != null ? Math.pow(1 + o.I.fix, 1 / 12) - 1 : null, terM: o.I.fix != null ? 0 : Math.max(0, num(cfg.ter, 0)) / 1200, col: o.I.sym ? colOf(o.I.sym) : -1 }));
-    const opt = { bollo: !!cfg.bollo, adjM: num(cfg.adj, 0) / 1200 };
+    /* ipotesi prudente: sposto la media di ogni strumento sul rendimento di lungo periodo, tenendo volatilità e correlazioni reali */
+    const prud = cfg.mode === 'fut' && cfg.ipo !== 'hist';
+    C.forEach((c, i) => { c.adjK = 0; const I = use[i].I; if (c.fixM != null || !R.length) return; const gk = Math.exp(R.reduce((a, row) => a + Math.log(1 + row[c.col]), 0) / R.length * 12) - 1; c.g = gk; if (prud && I.exp != null) c.adjK = Math.pow(1 + I.exp, 1 / 12) - Math.pow(1 + gk, 1 / 12); });
+    const opt = { bollo: !!cfg.bollo, adjM: cfg.mode === 'fut' ? num(cfg.adj, 0) / 1200 : 0 };
     const taxRate = cfg.tasse ? C.reduce((a, c) => a + c.w * c.tax, 0) : 0;
     const hasMkt = C.some(c => c.fixM == null);
     if (hasMkt && R.length < 24) return { short: true };
@@ -2904,7 +2907,8 @@ function Simulatore() {
       const rp = R.map(row => C.reduce((a, c) => a + c.w * (c.fixM != null ? c.fixM : row[c.col]), 0));
       const g = Math.exp(rp.reduce((a, r) => a + Math.log(1 + r), 0) / rp.length * 12) - 1;
       const av = rp.reduce((a, b) => a + b, 0) / rp.length; const vol = Math.sqrt(rp.reduce((a, b) => a + (b - av) * (b - av), 0) / (rp.length - 1) * 12);
-      st = { g, vol, from: keys[0], yrs: R.length / 12 };
+      const gp = Math.exp(R.reduce((a, row) => a + Math.log(1 + C.reduce((b, c) => b + c.w * (c.fixM != null ? c.fixM : row[c.col] + c.adjK), 0)), 0) / R.length * 12) - 1;
+      st = { g, vol, from: keys[0], yrs: R.length / 12, gp, prud };
     }
     const net = (f, inv) => f - Math.max(0, f - inv) * taxRate;
     if (cfg.mode === 'hist') {
@@ -2946,6 +2950,10 @@ function Simulatore() {
             ? <PfNum label="Per quanti anni" value={cfg.anni} set={v => setCfg({ anni: v })} suffix="anni" />
             : <PfNum label="Partendo da" value={cfg.back} set={v => setCfg({ back: v })} suffix="anni fa" />}
         </div>
+        {cfg.mode === 'fut' && <>
+          <label className="lbl">Ipotesi sui rendimenti futuri</label>
+          <Seg opts={[['prud', 'Prudente (lungo periodo)'], ['hist', 'Come il passato recente']]} val={cfg.ipo || 'prud'} set={v => setCfg({ ipo: v })} />
+        </>}
       </div>
 
       <div className="card">
@@ -3013,7 +3021,7 @@ function Simulatore() {
           <div className="card">
             <h3>Come è calcolato</h3>
             <p className="muted" style={{ fontSize: 12, lineHeight: 1.5, margin: 0 }}>
-              {sim.st ? `Rimescolo a blocchi di 12 mesi i rendimenti mensili reali degli strumenti scelti, dividendi compresi e convertiti in euro, da ${keyLabel(sim.st.from)} a oggi (${fmt(sim.st.yrs, 0)} anni: rendimento medio ${fmtPct(sim.st.g, 1)} annuo, volatilità ${fmtPct(sim.st.vol, 0)}). ` : 'Solo strumenti a tasso fisso: il risultato è certo, salvo il rischio dell\'emittente. '}
+              {sim.st ? `Rimescolo a blocchi di 12 mesi i rendimenti mensili reali degli strumenti scelti, dividendi compresi e convertiti in euro, da ${keyLabel(sim.st.from)} a oggi (${fmt(sim.st.yrs, 0)} anni: rendimento medio ${fmtPct(sim.st.g, 1)} annuo, volatilità ${fmt(sim.st.vol * 100, 0)}%). ${sim.st.prud ? `Ipotesi prudente: tengo oscillazioni e correlazioni vere ma riporto la media ai rendimenti tipici di lungo periodo (azioni 6,5%, titoli di Stato 2,5–3%, monetario 2%, oro 4%, bitcoin 8%), quindi ${fmtPct(sim.st.gp, 1)} annuo per questo mix prima dei costi. ` : 'Ipotesi "come il passato": ripete la media di questi anni, che per le azioni sono stati molto favorevoli. '}` : 'Solo strumenti a tasso fisso: il risultato è certo, salvo il rischio dell\'emittente. '}
               Ogni simulazione crea migliaia di futuri possibili rispettando come gli strumenti si sono mossi insieme. Tolgo i costi dei fondi{cfg.bollo ? ' e il bollo' : ''}, ribilancio una volta l'anno{num(cfg.adj, 0) ? ` e correggo il rendimento di ${fmtPct(num(cfg.adj, 0) / 100, 1)} l'anno` : ''}. Le tasse sono calcolate alla fine sul guadagno totale, in modo semplificato.
               Il passato non garantisce il futuro: è uno strumento per ragionare, non una promessa né una consulenza.</p>
           </div>
